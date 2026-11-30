@@ -54,18 +54,17 @@ function overflowsX(el) {
 
 /**
  * Vertical-lr menus (overflow-x only): map wheel deltaY → scrollLeft on the island,
- * not on the page .mn-surface.
+ * not on the page .mn-surface. A `[data-mn-scroll-x]` island wins over outer
+ * `.mn-overlay` / `[data-mn-scroll-y]` (portaled menus live inside `.mn-overlay`).
  */
 function findHorizontalWheelTarget(target, surfaceSelector) {
   if (!(target instanceof Element)) return null
-  if (target.closest(VERTICAL_ALLOW)) return null
 
   let node = target
   while (node && node !== document.documentElement) {
     if (node.matches?.(surfaceSelector)) return null
-    const marked =
-      node.matches?.(HORIZONTAL_ALLOW) || node.hasAttribute?.("data-mn-scroll-x")
-    if (marked && overflowsX(node)) return node
+    if (node.matches?.(HORIZONTAL_ALLOW)) return overflowsX(node) ? node : null
+    if (node.matches?.(VERTICAL_ALLOW)) return null
     if (overflowsX(node) && !canScrollAxis(node, "y")) return node
     node = node.parentElement
   }

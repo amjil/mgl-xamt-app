@@ -80,10 +80,12 @@ defmodule Mix.Tasks.Xamt.Vendor do
     src = resolve_source(:mongolian_editor_path, "MONGOLIAN_EDITOR_PATH", "richtext-editor.js")
 
     with_source(src, dest, "mongolian-editor", fn root ->
-      file = Path.join(root, "mongolian-editor.js")
+      file = Path.join(root, "dist/mongolian-editor.js")
 
       unless File.regular?(file) do
-        Mix.raise("mongolian-editor.js not found at #{file}")
+        Mix.raise(
+          "dist/mongolian-editor.js not found at #{file} (run `npm run build` in richtext-editor.js first)"
+        )
       end
 
       File.mkdir_p!(Path.dirname(dest))

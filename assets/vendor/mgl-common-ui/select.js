@@ -13,6 +13,9 @@
  * `data-avatar-url`, `data-avatar-initial`, and `label`. The trigger shows an
  * avatar instead of the selected option label; the list is portaled to
  * `document.body` so it is not clipped by `overflow: hidden` ancestors.
+ *
+ * Any select can opt into the same portal behavior with
+ * `enhanceSelect(select, {portal: true})` or `data-portal` on the host.
  */
 
 import {portal} from "./portal.js"
@@ -32,9 +35,10 @@ const OPEN_CLASS = "mn-select-host--open"
  * (preferred for LiveView wrappers).
  *
  * @param {HTMLSelectElement} select
+ * @param {{ portal?: boolean }} [options]
  * @returns {MnSelectApi}
  */
-export function enhanceSelect(select) {
+export function enhanceSelect(select, options = {}) {
   if (!(select instanceof HTMLSelectElement)) return noopApi()
   if (select.dataset.mnSelect === "on") return select._mnSelectApi || noopApi()
 
@@ -90,7 +94,7 @@ export function enhanceSelect(select) {
     padding: "0.35rem",
     listStyle: "none",
     boxSizing: "border-box",
-    height: "min(18rem, calc(100dvh - 4rem))",
+    height: "min(18rem, calc(var(--mn-vh, 100dvh) - 4rem))",
     maxWidth: "min(22rem, calc(100vw - 1.5rem))",
   })
   if (select.id) {
@@ -113,7 +117,12 @@ export function enhanceSelect(select) {
   let releasePortal = null
   const margin = 8
 
+  /** Whether the currently open list was portaled (fixed at open time). */
+  let portaled = false
+
   const isAccountMenu = () => host.hasAttribute("data-account-menu")
+  const wantsPortal = () =>
+    Boolean(options && options.portal) || host.hasAttribute("data-portal") || isAccountMenu()
 
   const renderAccountTrigger = () => {
     const label = host.getAttribute("label") || "Account"
@@ -172,10 +181,10 @@ export function enhanceSelect(select) {
 
   const mountListPortal = () => {
     if (releasePortal) return
-    releasePortal = portal(list, {className: "mn-account-list"})
+    releasePortal = portal(list, isAccountMenu() ? {className: "mn-account-list"} : {})
   }
 
-  const positionAccountList = () => {
+  const positionPortaledList = () => {
     list.classList.remove("mn-select-list--flip-block", "mn-select-list--flip-inline")
     list.style.position = "fixed"
     list.style.margin = "0"
@@ -184,18 +193,20 @@ export function enhanceSelect(select) {
     void list.offsetWidth
     const triggerRect = trigger.getBoundingClientRect()
     const listRect = list.getBoundingClientRect()
-    const vw = window.innerWidth
-    const vh = window.innerHeight
+    const vv = window.visualViewport
+    const vw = vv ? vv.width : window.innerWidth
+    const vh = vv ? vv.height : window.innerHeight
 
     let left = triggerRect.right + gap
     if (left + listRect.width + margin > vw && triggerRect.left - listRect.width - gap >= margin) {
       left = triggerRect.left - listRect.width - gap
       list.classList.add("mn-select-list--flip-block")
     }
+    left = Math.max(margin, Math.min(left, vw - listRect.width - margin))
 
     let top = triggerRect.top
     if (top + listRect.height + margin > vh) {
-      top = Math.max(margin, triggerRect.bottom - listRect.height)
+      top = Math.max(margin, Math.min(triggerRect.bottom - listRect.height, vh - listRect.height - margin))
       list.classList.add("mn-select-list--flip-inline")
     }
 
@@ -323,7 +334,7 @@ export function enhanceSelect(select) {
 
   const setOpen = (next) => {
     if (select.disabled) next = false
-    if (!next && open && isAccountMenu()) restoreListToHost()
+    if (!next && open && portaled) restoreListToHost()
     open = next
     list.hidden = !open
     trigger.setAttribute("aria-expanded", String(open))
@@ -331,9 +342,10 @@ export function enhanceSelect(select) {
     if (open) {
       activeValue = select.value
       markActive()
-      if (isAccountMenu()) {
+      portaled = wantsPortal()
+      if (portaled) {
         mountListPortal()
-        positionAccountList()
+        positionPortaledList()
       } else {
         positionList()
       }
@@ -343,13 +355,13 @@ export function enhanceSelect(select) {
       })
     } else {
       list.classList.remove("mn-select-list--flip-block", "mn-select-list--flip-inline")
-      if (isAccountMenu()) restoreListToHost()
+      portaled = false
     }
   }
 
   const onViewportChange = () => {
     if (!open) return
-    if (isAccountMenu()) positionAccountList()
+    if (portaled) positionPortaledList()
     else positionList()
   }
 

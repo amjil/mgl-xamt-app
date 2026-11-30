@@ -35,6 +35,29 @@
   }
 }
 
+/* Manual theme override via data-theme on mgl-candidates / mgl-keyboard / mgl-emoji-picker */
+[data-theme="light"] {
+  --mgl-ime-background: #e8e4dc;
+  --mgl-ime-border: #bdb6a8;
+  --mgl-ime-text: #1c1c1c;
+  --mgl-ime-key-background: #faf8f4;
+  --mgl-ime-key-action: #d2cdc3;
+  --mgl-ime-key-active: #c5d8ef;
+  --mgl-ime-candidate-background: #f7f5f0;
+  --mgl-ime-accent: #3d6b9a;
+}
+
+[data-theme="dark"] {
+  --mgl-ime-background: #2a2a2e;
+  --mgl-ime-border: #4a4a50;
+  --mgl-ime-text: #f0eee8;
+  --mgl-ime-key-background: #3a3a40;
+  --mgl-ime-key-action: #505058;
+  --mgl-ime-key-active: #3d5a7a;
+  --mgl-ime-candidate-background: #323238;
+  --mgl-ime-accent: #7eb0e0;
+}
+
 .mgl-editor {
   font-family: var(--mgl-ime-font);
   writing-mode: vertical-lr;

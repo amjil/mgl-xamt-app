@@ -29,8 +29,7 @@ function pageCandidates(state) {
   return state.candidates.slice(start, start + state.pageSize);
 }
 function currentCandidate(state) {
-  const idx = state.pageIndex * state.pageSize;
-  return state.candidates[idx] ?? null;
+  return state.candidates[state.selectedCandidate] ?? state.candidates[state.pageIndex * state.pageSize] ?? null;
 }
 function clearCompositionFields(state) {
   return {
@@ -274,31 +273,13 @@ function joiningMongolianFromEnd(s2) {
   }
   return false;
 }
-function joiningMongolianFromStart(s2) {
-  if (!s2) return false;
-  for (let i = 0; i < s2.length; ) {
-    const c = s2.codePointAt(i);
-    const w = c > 65535 ? 2 : 1;
-    if (c === NNBSP) return false;
-    if (FVS_OR_MVS.has(c)) {
-      i += w;
-      continue;
-    }
-    if (isMongolianLetter(c)) return true;
-    return false;
-  }
-  return false;
-}
 function isInitial(ctx) {
   if (!ctx || ctx.text == null || ctx.start == null || ctx.start < 0) return true;
   const text = ctx.text;
   if (!text) return true;
   const start = Math.min(ctx.start, text.length);
   const before = text.slice(Math.max(start - 2, 0), start);
-  const after = text.slice(start, Math.min(start + 2, text.length));
-  const prev = joiningMongolianFromEnd(before);
-  const next = joiningMongolianFromStart(after);
-  return !prev;
+  return !joiningMongolianFromEnd(before);
 }
 function getPreviousChar(ctx) {
   if (!ctx?.text || !ctx.start || ctx.start <= 0) return null;
@@ -313,10 +294,10 @@ var MONGOL_WORD_TAIL_RE = /([\u1800-\u18AF\u202F\u180E\u200C\u200D]+)$/u;
 function codePoints(text) {
   return Array.from(text ?? "");
 }
+var GRAPHEME_SEGMENTER = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter(void 0, { granularity: "grapheme" }) : null;
 function graphemes(text) {
-  if (typeof Intl !== "undefined" && Intl.Segmenter) {
-    const seg = new Intl.Segmenter(void 0, { granularity: "grapheme" });
-    return [...seg.segment(text ?? "")].map((s2) => s2.segment);
+  if (GRAPHEME_SEGMENTER) {
+    return [...GRAPHEME_SEGMENTER.segment(text ?? "")].map((s2) => s2.segment);
   }
   return codePoints(text);
 }
@@ -560,7 +541,12 @@ var RemoteCandidateProvider = class extends CandidateProvider {
     const cps = Array.from(word);
     const safeWord = cps.length > 256 ? cps.slice(0, 256).join("") : word;
     const cacheKey = `${path}:${safeWord}`;
-    if (this._cache.has(cacheKey)) return this._cache.get(cacheKey);
+    if (this._cache.has(cacheKey)) {
+      const cached = this._cache.get(cacheKey);
+      this._cache.delete(cacheKey);
+      this._cache.set(cacheKey, cached);
+      return cached;
+    }
     if (this._controllers.has(path)) {
       this._controllers.get(path).abort();
     }
@@ -663,16 +649,19 @@ var ImeCore = class {
   }
   setMode(mode) {
     if (mode === "latin") {
-      this._dismissForLatin();
+      this.dismissComposition();
     }
     this.setState({ mode });
     this.emit("mgl-ime-mode-change", { mode });
   }
   /**
-   * Shift / ABC → English: close the candidate panel and keep any already
-   * inserted preview. Do not fetch next-word suggestions.
+   * Close the candidate panel and keep any preview already in the editor.
+   * Invalidates in-flight requests and resets composition/suffix flags.
    */
-  _dismissForLatin() {
+  dismissComposition() {
+    if (!this.state.composing && !this.state.candidates.length && !this.state.pendingSuffixDelete) {
+      return;
+    }
     const preview = this.state.preview;
     const hadComp = this.state.composing || this.state.previewLen > 0;
     this._session.next();
@@ -680,6 +669,10 @@ var ImeCore = class {
     if (hadComp) {
       this.emit("mgl-ime-composition-end", { text: preview, cancelled: false });
     }
+  }
+  _isSingleLineInput() {
+    const el = this.adapter.getElement?.();
+    return typeof HTMLInputElement !== "undefined" && el instanceof HTMLInputElement;
   }
   setProfile(profile) {
     this.setState({ profile });
@@ -720,7 +713,10 @@ var ImeCore = class {
     if (key && /^[1-5]$/.test(key) && hasComp) return true;
     if (hasComp && (key === "ArrowDown" || key === "PageDown")) return true;
     if (hasComp && (key === "ArrowUp" || key === "PageUp")) return true;
-    if (key === "Enter") return true;
+    if (key === "Enter") {
+      if (shiftKey) return false;
+      return hasComp || !latinMode && !this._isSingleLineInput();
+    }
     return false;
   }
   // ─── Composition / preview ─────────────────────────────────
@@ -968,11 +964,19 @@ var ImeCore = class {
       await this.selectPageCandidate(Number(key) - 1, { addSpaceAfter: true });
       return true;
     }
-    if (hasComp && (key === "ArrowDown" || key === "PageDown")) {
+    if (hasComp && key === "ArrowDown") {
+      this.nextCandidate();
+      return true;
+    }
+    if (hasComp && key === "ArrowUp") {
+      this.previousCandidate();
+      return true;
+    }
+    if (hasComp && key === "PageDown") {
       this.nextPage();
       return true;
     }
-    if (hasComp && (key === "ArrowUp" || key === "PageUp")) {
+    if (hasComp && key === "PageUp") {
       this.previousPage();
       return true;
     }
@@ -991,6 +995,15 @@ var ImeCore = class {
       this.adapter.deleteBackward();
       this._session.next();
       this.setState(clearCompositionFields(this.state));
+      return true;
+    }
+    const sel = this.adapter.getSelection?.();
+    if (sel && sel.start !== sel.end) {
+      this.adapter.deleteBackward();
+      this.setState({
+        ...withCandidates(this.state, []),
+        pendingSuffixDelete: false
+      });
       return true;
     }
     const ctx = this.adapter.getTextBeforeCaret?.() ?? "";
@@ -1021,12 +1034,18 @@ var ImeCore = class {
     return true;
   }
   async _enter() {
-    const hasComp = this.state.composition.length > 0 || this.state.candidates.length > 0;
-    if (hasComp) {
+    if (this.state.composition.length > 0) {
       await this.commitCurrent({ addSpaceAfter: false });
       return true;
     }
-    this.adapter.insertText("\n");
+    if (this.state.candidates.length > 0) {
+      this._session.next();
+      this.setState(clearCompositionFields(this.state));
+      this.emit("mgl-ime-composition-end", { text: "" });
+    }
+    if (!this._isSingleLineInput()) {
+      this.adapter.insertText("\n");
+    }
     return true;
   }
   /**
@@ -1108,8 +1127,9 @@ var ImeCore = class {
     const isSuffix = suffixDelete || isKnownSuffix(text) || text.startsWith(mvs);
     this.setState({ pendingSuffixDelete: false });
     if (isSuffix) {
-      this.adapter.deleteBackward();
-      this.adapter.insertText(withSpace);
+      const ctx = this.adapter.getTextBeforeCaret?.() ?? "";
+      const dropSpace = ctx.endsWith(" ") ? 1 : 0;
+      this.adapter.replaceBeforeCaret?.(dropSpace, withSpace);
     } else {
       const ctx = this.adapter.getTextBeforeCaret?.() ?? "";
       const last = getLastWord(ctx);
@@ -1170,28 +1190,25 @@ function createCustomAdapter(methods) {
   };
   if (!adapter.replaceBeforeCaret) {
     adapter.replaceBeforeCaret = (deleteLen, text) => {
-      const full = adapter.getText();
-      const sel = adapter.getSelection();
-      const start = Math.max(0, sel.start - deleteLen);
-      const cps = Array.from(full);
-      const before = cps.slice(0, start).join("");
-      const after = cps.slice(sel.end).join("");
       if (typeof methods.getText !== "function") {
         for (let i = 0; i < deleteLen; i++) adapter.deleteBackward();
-        adapter.insertText(text);
+        if (text) adapter.insertText(text);
         return;
       }
-      adapter.setSelection({ start, end: sel.end });
-      adapter.replaceSelection(text);
-      void before;
-      void after;
+      const full = adapter.getText();
+      const sel = adapter.getSelection();
+      const beforeCps = Array.from(full.slice(0, sel.start));
+      const del = Math.min(deleteLen ?? 0, beforeCps.length);
+      const startUtf16 = beforeCps.slice(0, beforeCps.length - del).join("").length;
+      adapter.setSelection({ start: startUtf16, end: sel.end });
+      adapter.replaceSelection(text ?? "");
     };
   }
   if (!adapter.getTextBeforeCaret) {
     adapter.getTextBeforeCaret = () => {
       const text = adapter.getText();
       const { start } = adapter.getSelection();
-      return Array.from(text).slice(0, start).join("");
+      return text.slice(0, start);
     };
   }
   return (
@@ -1239,8 +1256,14 @@ function ContentEditableAdapter(el) {
       }
       pos += len;
     }
+    const sel = window.getSelection();
     if (!startNode) {
       el.focus();
+      const range2 = document.createRange();
+      range2.setStart(el, 0);
+      range2.collapse(true);
+      sel?.removeAllRanges();
+      sel?.addRange(range2);
       return;
     }
     if (!endNode) {
@@ -1250,25 +1273,38 @@ function ContentEditableAdapter(el) {
     const range = document.createRange();
     range.setStart(startNode, Math.min(startOff, startNode.textContent.length));
     range.setEnd(endNode, Math.min(endOff, endNode.textContent.length));
-    const sel = window.getSelection();
-    sel.removeAllRanges();
-    sel.addRange(range);
+    sel?.removeAllRanges();
+    sel?.addRange(range);
   };
   const insertAtCaret = (text) => {
     el.focus();
     const range = getRange();
     if (!range) {
-      el.appendChild(document.createTextNode(text));
+      if (text) el.appendChild(document.createTextNode(text));
       return;
     }
-    range.deleteContents();
-    const node = document.createTextNode(text);
-    range.insertNode(node);
-    range.setStartAfter(node);
-    range.collapse(true);
+    if (!range.collapsed) {
+      range.deleteContents();
+    }
+    if (!text) return;
+    if (range.startContainer.nodeType === Node.TEXT_NODE) {
+      const textNode = (
+        /** @type {Text} */
+        range.startContainer
+      );
+      const offset = range.startOffset;
+      textNode.insertData(offset, text);
+      range.setStart(textNode, offset + text.length);
+      range.collapse(true);
+    } else {
+      const node = document.createTextNode(text);
+      range.insertNode(node);
+      range.setStartAfter(node);
+      range.collapse(true);
+    }
     const sel = window.getSelection();
-    sel.removeAllRanges();
-    sel.addRange(range);
+    sel?.removeAllRanges();
+    sel?.addRange(range);
   };
   return createCustomAdapter({
     getElement: () => el,
@@ -1298,11 +1334,11 @@ function ContentEditableAdapter(el) {
       if (start <= 0) return;
       const text = el.textContent ?? "";
       const before = text.slice(0, start);
-      const after = text.slice(start);
       const nextBefore = deleteLastGrapheme(before);
       const deleted = before.length - nextBefore.length;
-      el.textContent = nextBefore + after;
-      setOffsets(start - deleted, start - deleted);
+      setOffsets(start - deleted, start);
+      const delRange = getRange();
+      if (delRange) delRange.deleteContents();
     },
     deleteForward: () => {
       el.focus();
@@ -1317,23 +1353,22 @@ function ContentEditableAdapter(el) {
       if (start >= text.length) return;
       const after = text.slice(start);
       const parts = graphemes(after);
-      parts.shift();
-      el.textContent = text.slice(0, start) + parts.join("");
-      setOffsets(start, start);
+      const first = parts.shift() ?? "";
+      const delUtf16 = first.length;
+      setOffsets(start, start + delUtf16);
+      const delRange = getRange();
+      if (delRange) delRange.deleteContents();
     },
     replaceBeforeCaret: (deleteLen, text) => {
       const full = el.textContent ?? "";
       const range = getRange();
       const { start, end } = range ? offsetsFromRange(range) : { start: full.length, end: full.length };
-      const before = full.slice(0, start);
-      const after = full.slice(end);
-      const beforeCps = Array.from(before);
-      const del = Math.min(deleteLen ?? 0, beforeCps.length);
-      const nextBefore = beforeCps.slice(0, beforeCps.length - del).join("");
-      const insert = text ?? "";
-      el.textContent = nextBefore + insert + after;
-      const caret = (nextBefore + insert).length;
-      setOffsets(caret, caret);
+      const beforeStr = full.slice(0, start);
+      const cps = Array.from(beforeStr);
+      const del = Math.min(deleteLen ?? 0, cps.length);
+      const keptStr = cps.slice(0, cps.length - del).join("");
+      setOffsets(keptStr.length, end);
+      insertAtCaret(text ?? "");
     },
     getTextBeforeCaret: () => {
       const full = el.textContent ?? "";
@@ -1476,17 +1511,31 @@ function attachDesktopController(core, options = {}) {
   const textField = editorEl instanceof HTMLInputElement || editorEl instanceof HTMLTextAreaElement;
   const shouldHandle = options.shouldHandle ?? (() => true);
   let shiftAlone = false;
+  let shiftDownTime = 0;
   let chain = Promise.resolve();
   let inFlight = 0;
+  const onEditorPointerDown = () => {
+    core.dismissComposition();
+  };
+  const onWindowPointerDown = (e) => {
+    if (editorEl && !editorEl.contains(e.target) && !e.target.closest?.("mgl-candidates")) {
+      core.dismissComposition();
+    }
+  };
   const handle = (ev) => Promise.resolve(core.handleEvent(ev)).catch((err) => {
     console.error("[mgl-web-ime]", err);
   });
   const onKeyDown = (e) => {
-    if (!shouldHandle()) return;
+    if (!shouldHandle(e)) return;
     if (!core.state.enabled) return;
     if (e.isComposing || e.key === "Process") return;
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key !== " " && e.code !== "Space") return;
+    const hasComp = core.state.composition.length > 0 || core.state.candidates.length > 0;
+    if (hasComp && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      core.dismissComposition();
+      return;
+    }
     const ev = {
       type: "key",
       key: e.key,
@@ -1512,7 +1561,7 @@ function attachDesktopController(core, options = {}) {
   };
   const onBeforeInput = (e) => {
     if (textField) return;
-    if (!shouldHandle() || !core.state.enabled) return;
+    if (!shouldHandle(e) || !core.state.enabled) return;
     if (core.state.mode === "latin") return;
     if (e.isComposing) return;
     const type = e.inputType || "";
@@ -1521,20 +1570,32 @@ function attachDesktopController(core, options = {}) {
     }
   };
   const onKeyDownShift = (e) => {
-    if (e.key === "Shift") shiftAlone = true;
-    else shiftAlone = false;
+    if (e.key === "Shift" && !e.repeat) {
+      shiftAlone = true;
+      shiftDownTime = performance.now();
+    } else if (e.key !== "Shift") {
+      shiftAlone = false;
+    }
   };
   const onKeyUp = (e) => {
-    if (!shouldHandle() || !core.state.enabled) return;
-    if (e.key === "Shift" && shiftAlone) {
+    if (!shouldHandle(e) || !core.state.enabled) return;
+    if (e.key === "Shift" && shiftAlone && performance.now() - shiftDownTime < 300) {
       shiftAlone = false;
       core.setMode(core.state.mode === "mongol" ? "latin" : "mongol");
+    } else if (e.key === "Shift") {
+      shiftAlone = false;
     }
+  };
+  const onPointerDownShiftGuard = () => {
+    shiftAlone = false;
   };
   target.addEventListener("keydown", onKeyDownShift, true);
   target.addEventListener("keydown", onKeyDown, true);
   target.addEventListener("keyup", onKeyUp, true);
   editorEl?.addEventListener("beforeinput", onBeforeInput, true);
+  editorEl?.addEventListener("pointerdown", onEditorPointerDown);
+  window.addEventListener("pointerdown", onWindowPointerDown);
+  window.addEventListener("pointerdown", onPointerDownShiftGuard, true);
   return {
     profile: "desktop",
     virtualKeyboard: false,
@@ -1544,6 +1605,9 @@ function attachDesktopController(core, options = {}) {
       target.removeEventListener("keydown", onKeyDown, true);
       target.removeEventListener("keyup", onKeyUp, true);
       editorEl?.removeEventListener("beforeinput", onBeforeInput, true);
+      editorEl?.removeEventListener("pointerdown", onEditorPointerDown);
+      window.removeEventListener("pointerdown", onWindowPointerDown);
+      window.removeEventListener("pointerdown", onPointerDownShiftGuard, true);
     }
   };
 }
@@ -1551,11 +1615,10 @@ function attachDesktopController(core, options = {}) {
 // src/profiles/mobile.js
 function attachMobileController(core, options = {}) {
   const editorEl = options.editorEl ?? core.adapter.getElement?.();
-  if (editorEl) {
+  const suppressSystem = options.suppressSystem !== false;
+  if (editorEl && suppressSystem) {
     editorEl.setAttribute("inputmode", "none");
     editorEl.setAttribute("virtualkeyboardpolicy", "manual");
-    if ("readOnly" in editorEl) {
-    }
   }
   return {
     profile: "mobile",
@@ -3723,11 +3786,13 @@ var VirtualKeyboard = class {
   press(key) {
     if (key.type === "key") {
       let value = key.value;
+      let shiftChanged = false;
       if (this.shift && !key.mongol && value) {
         value = value.toUpperCase();
         this.shift = false;
+        shiftChanged = true;
       }
-      this.onEvent({ type: "key", key: value });
+      this.onEvent({ type: "key", key: value, shiftChanged });
       return;
     }
     const action = key.action;
@@ -4356,17 +4421,35 @@ var MglCandidates = class extends Base {
    */
   update(state = {}) {
     const prev = this._candidates;
-    this._candidates = state.candidates ?? [];
-    this._pageIndex = state.pageIndex ?? 0;
-    this._pageSize = state.pageSize ?? 5;
-    this._selected = state.selectedCandidate ?? 0;
+    const prevPage = this._pageIndex;
+    const prevPageSize = this._pageSize;
+    const nextCandidates = state.candidates ?? [];
+    const nextPage = state.pageIndex ?? 0;
+    const nextPageSize = state.pageSize ?? 5;
+    const nextSelected = state.selectedCandidate ?? 0;
+    const listChanged = prev.length !== nextCandidates.length || prev.some((w, i) => w !== nextCandidates[i]);
+    const pageChanged = prevPage !== nextPage || prevPageSize !== nextPageSize;
+    this._candidates = nextCandidates;
+    this._pageIndex = nextPage;
+    this._pageSize = nextPageSize;
+    this._selected = nextSelected;
     const isBar = this.getAttribute("variant") === "bar";
     const list = isBar ? this._candidates : this._candidates.slice(
       this._pageIndex * this._pageSize,
       this._pageIndex * this._pageSize + this._pageSize
     );
-    const listChanged = prev.length !== this._candidates.length || prev.some((w, i) => w !== this._candidates[i]);
     this.visible = list.length > 0 && state.candidateVisible !== false;
+    if (!listChanged && !pageChanged && this._renderedBar === isBar && this._list.children.length === list.length) {
+      const base = isBar ? 0 : this._pageIndex * this._pageSize;
+      for (let i = 0; i < this._list.children.length; i++) {
+        this._list.children[i].setAttribute(
+          "aria-selected",
+          String(base + i === this._selected)
+        );
+      }
+      return;
+    }
+    this._renderedBar = isBar;
     this._render(list, { absoluteIndex: isBar });
     if (isBar) {
       this._meta.textContent = "";
@@ -4488,6 +4571,8 @@ var ACTION_LABEL = {
   emoji: "\u{1F60A}"
 };
 var LONG_PRESS_MS = 420;
+var REPEAT_DELAY_MS = 400;
+var REPEAT_INTERVAL_MS = 60;
 function buildTemplate2() {
   const TEMPLATE = document.createElement("template");
   TEMPLATE.innerHTML = `
@@ -4731,8 +4816,10 @@ var MglKeyboard = class extends Base2 {
             composed: true
           })
         );
-        this._needsRender = true;
-        if (!this._press) this._flushRender();
+        if (ev.shiftChanged || ev.type === "command" && (ev.command === "layout" || ev.command === "shift")) {
+          this._needsRender = true;
+          if (!this._press) this._flushRender();
+        }
       }
     });
   }
@@ -4862,6 +4949,8 @@ var MglKeyboard = class extends Base2 {
   }
   _cancelPress() {
     if (this._press?.timer) clearTimeout(this._press.timer);
+    if (this._press?.repeatTimer) clearTimeout(this._press.repeatTimer);
+    if (this._press?.repeatInterval) clearInterval(this._press.repeatInterval);
     if (this._press?.btn) this._press.btn.classList.remove("pressed");
     this._unbindPressListeners();
     this._press = null;
@@ -4891,12 +4980,22 @@ var MglKeyboard = class extends Base2 {
       rightAligned: false,
       /** @type {import("../keyboard/popup-candidates.js").PopupKey[]} */
       popupKeys: [],
-      timer: null
+      timer: null,
+      repeatTimer: null,
+      repeatInterval: null
     };
     this._bindPressListeners();
     if (key.type === "action") {
       this._vk.press(key);
-      this._needsRender = true;
+      if (key.action === "backspace") {
+        this._press.repeatTimer = setTimeout(() => {
+          if (!this._press || this._press.key !== key) return;
+          this._press.repeatInterval = setInterval(() => {
+            this._vk.press(key);
+          }, REPEAT_INTERVAL_MS);
+        }, REPEAT_DELAY_MS);
+        return;
+      }
       this._cancelPress();
       return;
     }
@@ -4945,6 +5044,8 @@ var MglKeyboard = class extends Base2 {
     if (!p) return;
     if (p.pointerId != null && e.pointerId != null && e.pointerId !== p.pointerId) return;
     if (p.timer) clearTimeout(p.timer);
+    if (p.repeatTimer) clearTimeout(p.repeatTimer);
+    if (p.repeatInterval) clearInterval(p.repeatInterval);
     if (p.popup && p.popupKeys.length) {
       const chosen = p.popupKeys[p.selected] ?? p.popupKeys[0];
       if (chosen?.text) {
@@ -5444,6 +5545,9 @@ var MglIME = class {
     this.options = options;
     this._listeners = /* @__PURE__ */ new Map();
     this._destroyed = false;
+    this._posRaf = 0;
+    this._lastPosKey = "";
+    this.theme = options.theme ?? "auto";
     this.profileSetting = options.profile ?? "auto";
     this.keyboardSetting = options.keyboard ?? "auto";
     this.profile = detectProfile(this.profileSetting);
@@ -5517,6 +5621,7 @@ var MglIME = class {
     };
     this.keyboardEl?.addEventListener("mgl-ime-keyboard-show", this._boundKbLayout);
     this.keyboardEl?.addEventListener("mgl-ime-keyboard-hide", this._boundKbLayout);
+    this.setTheme(this.theme);
   }
   _attachProfile() {
     this._desktop?.detach?.();
@@ -5528,10 +5633,16 @@ var MglIME = class {
         // Capture on window so we always see keydown before the editor inserts.
         target: window,
         editorEl: this.targetEl,
-        shouldHandle: () => {
+        shouldHandle: (ev) => {
           if (!this.core.state.enabled) return false;
-          if (!this.targetEl) return true;
-          return document.activeElement === this.targetEl || this.targetEl.contains?.(document.activeElement);
+          const active = document.activeElement;
+          if (this.targetEl && active !== this.targetEl && !this.targetEl.contains?.(active)) {
+            return false;
+          }
+          if (typeof this.options.shouldHandle === "function" && !this.options.shouldHandle(ev, active)) {
+            return false;
+          }
+          return true;
         }
       });
       this.candidatesEl.setAttribute("variant", "popup");
@@ -5541,7 +5652,8 @@ var MglIME = class {
       if (this.keyboardMode !== "virtual") this.hideKeyboard();
     } else {
       this._mobile = attachMobileController(this.core, {
-        editorEl: this.targetEl
+        editorEl: this.targetEl,
+        suppressSystem: this.keyboardMode === "virtual"
       });
       this.candidatesEl.setAttribute("variant", "bar");
       this._observeMobileKeyboard();
@@ -5592,20 +5704,40 @@ var MglIME = class {
     el.style.top = "";
     el.style.width = "";
   }
+  setTheme(theme = "auto") {
+    this.theme = theme || "auto";
+    for (const el of [this.candidatesEl, this.keyboardEl, this.emojiPickerEl]) {
+      if (!el) continue;
+      if (this.theme === "auto") el.removeAttribute("data-theme");
+      else el.setAttribute("data-theme", this.theme);
+    }
+  }
   _onState(state) {
     this.candidatesEl?.update(state);
     if (this.profile === "desktop" && state.candidateVisible && state.candidates?.length) {
-      this._clearMobileCandidatePosition();
-      const rect = this.adapter.getCaretRect?.();
-      if (rect) {
-        this.candidatesEl.positionNear(rect);
-      } else if (this.targetEl) {
-        this.candidatesEl.positionNear(this.targetEl.getBoundingClientRect());
+      const posKey = `${state.composition}|${state.pageIndex}|${state.candidates.length}|${state.candidates[0] ?? ""}`;
+      if (posKey !== this._lastPosKey) {
+        this._lastPosKey = posKey;
+        this._clearMobileCandidatePosition();
+        const rect = this.adapter.getCaretRect?.();
+        if (rect) {
+          this.candidatesEl.positionNear(rect);
+        } else if (this.targetEl) {
+          this.candidatesEl.positionNear(this.targetEl.getBoundingClientRect());
+        }
+        if (this._posRaf) cancelAnimationFrame(this._posRaf);
+        this._posRaf = requestAnimationFrame(() => {
+          this._posRaf = 0;
+          const r = this.adapter.getCaretRect?.();
+          if (r) this.candidatesEl.positionNear(r);
+        });
       }
-      requestAnimationFrame(() => {
-        const r = this.adapter.getCaretRect?.();
-        if (r) this.candidatesEl.positionNear(r);
-      });
+    } else {
+      this._lastPosKey = "";
+      if (this._posRaf) {
+        cancelAnimationFrame(this._posRaf);
+        this._posRaf = 0;
+      }
     }
     if (this.profile === "mobile") {
       this._positionMobileCandidates();
@@ -5727,6 +5859,10 @@ var MglIME = class {
   destroy() {
     if (this._destroyed) return;
     this._destroyed = true;
+    if (this._posRaf) {
+      cancelAnimationFrame(this._posRaf);
+      this._posRaf = 0;
+    }
     this._mobileKbObserver?.disconnect();
     this._mobileKbObserver = null;
     this.keyboardEl?.removeEventListener("mgl-ime-keyboard-show", this._boundKbLayout);
@@ -5760,11 +5896,34 @@ var MglImeElement = class extends HtmlBase {
     this._ime = null;
     this._booted = false;
   }
-  attributeChangedCallback(_name, oldValue, newValue) {
+  attributeChangedCallback(name, oldValue, newValue) {
     if (!this._booted || !this.isConnected) return;
     if (oldValue === newValue) return;
-    this._ime?.destroy();
-    this._boot();
+    if (!this._ime) {
+      this._boot();
+      return;
+    }
+    switch (name) {
+      case "disabled":
+        if (this.hasAttribute("disabled")) this._ime.disable();
+        else this._ime.enable();
+        return;
+      case "mode":
+        this._ime.setMode(newValue || "mongol");
+        return;
+      case "profile":
+        this._ime.setProfile(newValue || "auto");
+        return;
+      case "keyboard":
+        this._ime.setKeyboardMode(newValue || "auto");
+        return;
+      case "theme":
+        this._ime.setTheme(newValue || "auto");
+        return;
+      default:
+        this._ime.destroy();
+        this._boot();
+    }
   }
   _boot() {
     const target = this.getAttribute("target");
