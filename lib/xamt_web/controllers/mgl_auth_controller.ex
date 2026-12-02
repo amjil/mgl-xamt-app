@@ -252,7 +252,7 @@ defmodule XamtWeb.MglAuthController do
           {:ok, user} ->
             conn
             |> put_flash(:info, gettext("Welcome back!"))
-            |> UserAuth.log_in_user(user)
+            |> UserAuth.log_in_user(user, %{"remember_me" => "true"})
 
           {:error, _reason} ->
             conn

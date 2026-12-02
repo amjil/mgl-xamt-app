@@ -25,15 +25,15 @@ defmodule XamtWeb.AdminUsersLive do
   def handle_event("search", _params, socket), do: {:noreply, socket}
 
   def handle_event("set_role", %{"user_id" => user_id, "role" => role}, socket) do
-    target = Accounts.get_user!(user_id)
-
-    case Accounts.update_user_as_admin(socket.assigns.current_scope, target, %{
-           "global_role" => role
-         }) do
-      {:ok, _updated} ->
-        {:noreply, assign_users(socket, socket.assigns.query)}
-
-      {:error, _} ->
+    with {:ok, uuid} <- Ecto.UUID.cast(user_id),
+         %{} = target <- Xamt.Repo.get(Xamt.Accounts.User, uuid),
+         {:ok, _updated} <-
+           Accounts.update_user_as_admin(socket.assigns.current_scope, target, %{
+             "global_role" => role
+           }) do
+      {:noreply, assign_users(socket, socket.assigns.query)}
+    else
+      _ ->
         {:noreply, put_flash(socket, :error, gettext("Could not update role"))}
     end
   end

@@ -365,6 +365,7 @@ defmodule Xamt.Servers do
               {:ok, {server, member}} ->
                 member = Repo.preload(member, :user)
                 broadcast_server(server.id, {:member_joined, member})
+                maybe_enqueue_member_joined_bot_event(server.id, member.user)
                 {:ok, server}
 
               {:error, reason} ->

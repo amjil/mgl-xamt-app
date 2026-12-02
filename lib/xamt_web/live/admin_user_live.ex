@@ -69,16 +69,23 @@ defmodule XamtWeb.AdminUserLive do
   end
 
   defp apply_action(socket, :edit, %{"id" => id}) do
-    user = Accounts.get_user!(id)
-    servers = Servers.list_servers_for_user(Scope.for_user(user))
+    with {:ok, uuid} <- Ecto.UUID.cast(id),
+         %{} = user <- Xamt.Repo.get(Xamt.Accounts.User, uuid) do
+      servers = Servers.list_servers_for_user(Scope.for_user(user))
 
-    socket
-    |> assign(:page_title, gettext("Edit user"))
-    |> assign(:user, user)
-    |> assign(:target_user, user)
-    |> assign(:servers, servers)
-    |> assign(:profile_form, to_form(Accounts.change_user_profile(user), as: :user))
-    |> assign(:form, to_form(Accounts.change_user_admin_update(user), as: :user))
+      socket
+      |> assign(:page_title, gettext("Edit user"))
+      |> assign(:user, user)
+      |> assign(:target_user, user)
+      |> assign(:servers, servers)
+      |> assign(:profile_form, to_form(Accounts.change_user_profile(user), as: :user))
+      |> assign(:form, to_form(Accounts.change_user_admin_update(user), as: :user))
+    else
+      _ ->
+        socket
+        |> put_flash(:error, gettext("User not found."))
+        |> push_navigate(to: ~p"/admin/users")
+    end
   end
 
   defp change_user(%{assigns: %{live_action: :edit, user: user}}, params) do

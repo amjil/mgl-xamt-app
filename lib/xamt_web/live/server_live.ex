@@ -209,11 +209,11 @@ defmodule XamtWeb.ServerLive do
     user_id = socket.assigns.current_scope.user.id
     channel = socket.assigns.active_channel
 
-    if channel do
+    if channel && match?({:ok, _}, Ecto.UUID.cast(message_id)) do
       channel_id = channel.id
 
-      # Persist off the LiveView process; UI updates immediately.
-      Task.start(fn ->
+      # Persist under Task.Supervisor off the LiveView process; UI updates immediately.
+      Task.Supervisor.start_child(Xamt.TaskSupervisor, fn ->
         Channels.mark_as_read(user_id, channel_id, message_id, inserted_at)
       end)
 
@@ -301,17 +301,18 @@ defmodule XamtWeb.ServerLive do
   def handle_event("remove_poll_option", %{"index" => index}, socket) do
     params = poll_form_params(socket)
     options = poll_options(params)
-    {idx, _} = Integer.parse(to_string(index))
 
     socket =
-      if idx >= 2 and idx < length(options) do
-        assign(
-          socket,
-          :poll_form,
-          poll_form(Map.put(params, "options", List.delete_at(options, idx)))
-        )
-      else
-        socket
+      case Integer.parse(to_string(index)) do
+        {idx, ""} when idx >= 2 and idx < length(options) ->
+          assign(
+            socket,
+            :poll_form,
+            poll_form(Map.put(params, "options", List.delete_at(options, idx)))
+          )
+
+        _ ->
+          socket
       end
 
     {:noreply, socket}
@@ -813,37 +814,41 @@ defmodule XamtWeb.ServerLive do
   end
 
   def handle_event("save_bot_installation_config", params, socket) do
-    if can_manage_server?(socket) do
-      inst = socket.assigns.selected_bot_installation
-      actor = socket.assigns.current_scope.user
-      webhook_url = params |> Map.get("webhook_url", "") |> String.trim()
+    case {can_manage_server?(socket), socket.assigns.selected_bot_installation} do
+      {false, _} ->
+        {:noreply, put_flash(socket, :error, gettext("Unauthorized"))}
 
-      config_attrs = %{
-        "status" => Map.get(params, "status", "enabled"),
-        "granted_scopes" => Map.get(params, "granted_scopes", []),
-        "subscribed_events" => Map.get(params, "subscribed_events", []),
-        "allowed_channel_ids" => Map.get(params, "allowed_channel_ids", [])
-      }
+      {true, nil} ->
+        {:noreply, put_flash(socket, :error, gettext("Could not save configuration"))}
 
-      with {:ok, _} <- update_bot_webhook_url(inst.bot, webhook_url, actor),
-           {:ok, _} <- Bots.update_installation_config(inst, config_attrs) do
-        installations = Bots.list_server_installations(socket.assigns.server.id)
-        updated_selected = Enum.find(installations, &(&1.id == inst.id))
+      {true, inst} ->
+        actor = socket.assigns.current_scope.user
+        webhook_url = params |> Map.get("webhook_url", "") |> String.trim()
 
-        {:noreply,
-         socket
-         |> assign(:bot_installations, installations)
-         |> assign(:selected_bot_installation, updated_selected)
-         |> put_flash(:info, gettext("Bot permissions and subscriptions updated"))}
-      else
-        {:error, _} ->
-          {:noreply, put_flash(socket, :error, gettext("Could not save configuration"))}
+        config_attrs = %{
+          "status" => Map.get(params, "status", "enabled"),
+          "granted_scopes" => Map.get(params, "granted_scopes", []),
+          "subscribed_events" => Map.get(params, "subscribed_events", []),
+          "allowed_channel_ids" => Map.get(params, "allowed_channel_ids", [])
+        }
 
-        {:error, _, _, _} ->
-          {:noreply, put_flash(socket, :error, gettext("Could not save configuration"))}
-      end
-    else
-      {:noreply, put_flash(socket, :error, gettext("Unauthorized"))}
+        with {:ok, _} <- update_bot_webhook_url(inst.bot, webhook_url, actor),
+             {:ok, _} <- Bots.update_installation_config(inst, config_attrs) do
+          installations = Bots.list_server_installations(socket.assigns.server.id)
+          updated_selected = Enum.find(installations, &(&1.id == inst.id))
+
+          {:noreply,
+           socket
+           |> assign(:bot_installations, installations)
+           |> assign(:selected_bot_installation, updated_selected)
+           |> put_flash(:info, gettext("Bot permissions and subscriptions updated"))}
+        else
+          {:error, _} ->
+            {:noreply, put_flash(socket, :error, gettext("Could not save configuration"))}
+
+          {:error, _, _, _} ->
+            {:noreply, put_flash(socket, :error, gettext("Could not save configuration"))}
+        end
     end
   end
 
@@ -900,8 +905,9 @@ defmodule XamtWeb.ServerLive do
   def handle_event("retry_bot_delivery", %{"id" => event_id}, socket) do
     if can_manage_server?(socket) do
       actor = socket.assigns.current_scope.user
+      server_id = socket.assigns.server.id
 
-      case Bots.retry_event_delivery(event_id, actor) do
+      case Bots.retry_event_delivery_for_server(event_id, server_id, actor) do
         {:ok, event} ->
           events = Bots.list_installation_events(event.bot_installation_id)
 

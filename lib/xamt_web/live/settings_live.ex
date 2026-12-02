@@ -114,7 +114,11 @@ defmodule XamtWeb.SettingsLive do
 
   def handle_event("revoke_all_sessions", _params, socket) do
     user = socket.assigns.current_scope.user
-    Accounts.revoke_all_user_sessions(user)
+    {:ok, _count, tokens} = Accounts.revoke_all_user_sessions_with_tokens(user)
+
+    Enum.each(tokens, fn token ->
+      XamtWeb.Endpoint.broadcast("users_sessions:#{Base.url_encode64(token)}", "disconnect", %{})
+    end)
 
     {:noreply,
      socket

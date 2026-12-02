@@ -28,7 +28,7 @@ defmodule Xamt.Messages do
 
   @default_limit 50
 
-  def create_message(%Scope{user: user}, channel_id, attrs) when is_map(attrs) do
+  def create_message(%Scope{user: user}, channel_id, attrs, opts \\ []) when is_map(attrs) do
     raw_html = Map.get(attrs, "content_html") || Map.get(attrs, :content_html)
 
     with :ok <- validate_html_size(raw_html),
@@ -56,7 +56,8 @@ defmodule Xamt.Messages do
                search_text: Search.normalize(index_text(content_html, content)),
                reply_to_id: reply_to_id
              },
-             mention_ids
+             mention_ids,
+             opts
            ) do
       message = preload_message!(message)
       LastMessageCache.put(channel_id, message.id, message.inserted_at)
@@ -365,20 +366,19 @@ defmodule Xamt.Messages do
   def toggle_bookmark(%Scope{user: user} = scope, message_id) when is_binary(message_id) do
     with {:ok, message} <- get_message_for_user(scope, message_id),
          :ok <- bookmarkable?(message) do
-      case Repo.get_by(Bookmark, user_id: user.id, message_id: message.id) do
-        nil ->
+      case Repo.delete_all(
+             from(b in Bookmark, where: b.user_id == ^user.id and b.message_id == ^message.id)
+           ) do
+        {count, _} when count > 0 ->
+          {:ok, %{message | is_bookmarked_by_me: false}}
+
+        {0, _} ->
           %Bookmark{}
           |> Bookmark.changeset(%{user_id: user.id, message_id: message.id})
-          |> Repo.insert()
+          |> Repo.insert(on_conflict: :nothing, conflict_target: [:user_id, :message_id])
           |> case do
             {:ok, _} -> {:ok, %{message | is_bookmarked_by_me: true}}
             {:error, %Ecto.Changeset{} = changeset} -> {:error, changeset}
-          end
-
-        bookmark ->
-          case Repo.delete(bookmark) do
-            {:ok, _} -> {:ok, %{message | is_bookmarked_by_me: false}}
-            error -> error
           end
       end
     end
@@ -1090,10 +1090,11 @@ defmodule Xamt.Messages do
     ]
   end
 
-  defp insert_message_with_bot_outbox(user, channel_id, message_attrs, mention_ids) do
+  defp insert_message_with_bot_outbox(user, channel_id, message_attrs, mention_ids, opts) do
     multi =
       Ecto.Multi.new()
       |> Ecto.Multi.insert(:message, Message.changeset(%Message{}, message_attrs))
+      |> maybe_insert_bot_nonce(Keyword.get(opts, :bot_nonce))
       |> Ecto.Multi.run(:mentions, fn _repo, %{message: message} ->
         :ok = Mentions.replace(message.id, mention_ids)
         {:ok, mention_ids}
@@ -1103,9 +1104,23 @@ defmodule Xamt.Messages do
 
     case Repo.transaction(multi) do
       {:ok, result} -> {:ok, result}
+      {:error, :bot_nonce, %Ecto.Changeset{}, _changes} -> {:error, :duplicate_nonce}
       {:error, _op, value, _changes} -> {:error, value}
     end
   end
+
+  defp maybe_insert_bot_nonce(multi, {installation_id, nonce})
+       when is_binary(installation_id) and is_binary(nonce) and nonce != "" do
+    Ecto.Multi.insert(multi, :bot_nonce, fn %{message: message} ->
+      Xamt.Bots.BotIdempotencyKey.changeset(%Xamt.Bots.BotIdempotencyKey{}, %{
+        bot_installation_id: installation_id,
+        nonce: nonce,
+        message_id: message.id
+      })
+    end)
+  end
+
+  defp maybe_insert_bot_nonce(multi, _), do: multi
 
   defp update_message_with_bot_outbox(user, message, attrs, mention_ids, previous_mention_ids) do
     newly_mentioned = mention_ids -- previous_mention_ids

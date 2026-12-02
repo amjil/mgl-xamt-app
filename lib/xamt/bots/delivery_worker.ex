@@ -19,6 +19,7 @@ defmodule Xamt.Bots.DeliveryWorker do
   import Ecto.Query
   alias Xamt.Repo
   alias Xamt.Bots.BotEvent
+  alias Xamt.Net.SafeUrl
 
   @doc """
   Builds an Oban job changeset for a pending bot event.
@@ -78,10 +79,14 @@ defmodule Xamt.Bots.DeliveryWorker do
         mark_processing(event_id, attempt, now)
 
         start_time = System.monotonic_time(:millisecond)
+        req_opts = build_signed_req_opts(bot, event)
 
-        with :ok <- validate_ssrf_safe_url(bot.webhook_url),
-             {:ok, status_code, resp_body} <- send_signed_webhook(bot, event),
-             true <- status_code in 200..299 do
+        with {:ok, target_url, pinned_opts} <-
+               SafeUrl.pin_request(bot.webhook_url, req_opts,
+                 allow_private_hosts: allow_private_hosts?()
+               ),
+             {:ok, status_code, resp_body} when status_code in 200..299 <-
+               send_signed_webhook(target_url, pinned_opts) do
           duration = System.monotonic_time(:millisecond) - start_time
 
           from(e in BotEvent, where: e.id == ^event.id)
@@ -121,7 +126,7 @@ defmodule Xamt.Bots.DeliveryWorker do
     )
   end
 
-  defp send_signed_webhook(bot, event) do
+  defp build_signed_req_opts(bot, event) do
     timestamp = DateTime.utc_now() |> DateTime.to_unix() |> Integer.to_string()
     body_json = Jason.encode!(event.payload)
     timeout_ms = Keyword.get(worker_config(), :timeout_ms, 5_000)
@@ -130,26 +135,28 @@ defmodule Xamt.Bots.DeliveryWorker do
       :crypto.mac(:hmac, :sha256, bot.signing_secret, "#{timestamp}.#{body_json}")
       |> Base.encode16(case: :lower)
 
-    req_opts =
-      Keyword.merge(
-        [
-          body: body_json,
-          headers: [
-            {"content-type", "application/json"},
-            {"user-agent", "Xamt-Bot-Webhook/1.0"},
-            {"x-xamt-event", event.event_type},
-            {"x-xamt-delivery", event.id},
-            {"x-xamt-timestamp", timestamp},
-            {"x-xamt-signature-256", "sha256=" <> mac}
-          ],
-          receive_timeout: timeout_ms,
-          connect_options: [timeout: 3_000],
-          redirect: false
+    Keyword.merge(
+      [
+        body: body_json,
+        headers: [
+          {"content-type", "application/json"},
+          {"user-agent", "Xamt-Bot-Webhook/1.0"},
+          {"x-xamt-event", event.event_type},
+          {"x-xamt-delivery", event.id},
+          {"x-xamt-timestamp", timestamp},
+          {"x-xamt-signature-256", "sha256=" <> mac}
         ],
-        Keyword.get(worker_config(), :req_options, [])
-      )
+        receive_timeout: timeout_ms,
+        connect_options: [timeout: 3_000],
+        retry: false,
+        redirect: false
+      ],
+      Keyword.get(worker_config(), :req_options, [])
+    )
+  end
 
-    case Req.post(bot.webhook_url, req_opts) do
+  defp send_signed_webhook(target_url, req_opts) do
+    case Req.post(target_url, req_opts) do
       {:ok, %Req.Response{status: status_code, body: resp_body}} ->
         {:ok, status_code, response_body_to_string(resp_body)}
 
@@ -204,35 +211,6 @@ defmodule Xamt.Bots.DeliveryWorker do
       ]
     )
   end
-
-  defp validate_ssrf_safe_url(url_str) do
-    uri = URI.parse(url_str)
-
-    with true <- uri.scheme in ["http", "https"],
-         host when is_binary(host) <- uri.host,
-         {:ok, ips} <- :inet.getaddrs(String.to_charlist(host), :inet) do
-      cond do
-        allow_private_hosts?() ->
-          :ok
-
-        Enum.any?(ips, &private_ip?/1) ->
-          {:error, :ssrf_blocked_private_ip}
-
-        true ->
-          :ok
-      end
-    else
-      _ -> {:error, :invalid_webhook_host}
-    end
-  end
-
-  defp private_ip?({127, _, _, _}), do: true
-  defp private_ip?({10, _, _, _}), do: true
-  defp private_ip?({172, b, _, _}) when b in 16..31, do: true
-  defp private_ip?({192, 168, _, _}), do: true
-  defp private_ip?({169, 254, _, _}), do: true
-  defp private_ip?({0, 0, 0, 0}), do: true
-  defp private_ip?(_), do: false
 
   # Local Echo Bot / tunnel-less development only. Keep false in production.
   defp allow_private_hosts? do

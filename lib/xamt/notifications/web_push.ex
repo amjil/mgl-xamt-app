@@ -14,6 +14,7 @@ defmodule Xamt.Notifications.WebPush do
 
   alias Xamt.Messages
   alias Xamt.Messages.Message
+  alias Xamt.Net.SafeUrl
   alias Xamt.Notifications
   alias Xamt.Repo
 
@@ -132,22 +133,33 @@ defmodule Xamt.Notifications.WebPush do
     }
 
     request = WebPushEx.request(subscription, payload)
+    target_url = URI.to_string(request.endpoint)
 
-    case Req.post(
-           URI.to_string(request.endpoint),
-           Keyword.merge(
-             [body: request.body, headers: request.headers, retry: false],
-             req_options()
-           )
-         ) do
-      {:ok, %{status: status}} when status in 200..299 ->
-        {:ok, %{status_code: status}}
+    base_opts =
+      Keyword.merge(
+        [
+          body: request.body,
+          headers: request.headers,
+          receive_timeout: 5_000,
+          connect_options: [timeout: 3_000],
+          retry: false,
+          redirect: false
+        ],
+        req_options()
+      )
 
-      {:ok, %{status: status}} ->
-        {:error, %{status_code: status}}
+    with {:ok, pinned_url, pinned_opts} <-
+           SafeUrl.pin_request(target_url, base_opts, schemes: ["https"]) do
+      case Req.post(pinned_url, pinned_opts) do
+        {:ok, %{status: status}} when status in 200..299 ->
+          {:ok, %{status_code: status}}
 
-      {:error, reason} ->
-        {:error, reason}
+        {:ok, %{status: status}} ->
+          {:error, %{status_code: status}}
+
+        {:error, reason} ->
+          {:error, reason}
+      end
     end
   end
 

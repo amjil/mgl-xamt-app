@@ -38,7 +38,22 @@ defmodule Xamt.Bots.Bot do
     |> validate_required([:name, :webhook_url, :creator_id, :bot_user_id])
     |> validate_length(:name, min: 2, max: 80)
     |> validate_inclusion(:status, ["active", "suspended", "draft"])
+    |> validate_http_url(:webhook_url)
+    |> validate_http_url(:avatar_url)
     |> put_signing_secret()
+  end
+
+  defp validate_http_url(changeset, field) do
+    validate_change(changeset, field, fn ^field, value ->
+      case URI.parse(to_string(value)) do
+        %URI{scheme: scheme, host: host}
+        when scheme in ["http", "https"] and is_binary(host) and host != "" ->
+          []
+
+        _ ->
+          [{field, "must be a valid http(s) URL"}]
+      end
+    end)
   end
 
   defp put_signing_secret(changeset) do

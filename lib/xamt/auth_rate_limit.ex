@@ -21,7 +21,11 @@ defmodule Xamt.AuthRateLimit do
   def client_key(%Plug.Conn{} = conn) do
     case Plug.Conn.get_req_header(conn, "x-forwarded-for") do
       [value | _] ->
-        value |> String.split(",", parts: 2) |> hd() |> String.trim()
+        value
+        |> String.split(",", trim: true)
+        |> List.last()
+        |> to_string()
+        |> String.trim()
 
       [] ->
         conn.remote_ip |> :inet.ntoa() |> List.to_string()

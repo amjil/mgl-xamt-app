@@ -70,27 +70,31 @@ defmodule Xamt.Accounts do
   def update_user_as_admin(%Scope{user: %User{} = actor}, %User{} = user, attrs)
       when is_map(attrs) do
     if User.admin?(actor) do
-      user
-      |> User.admin_update_changeset(attrs)
-      |> maybe_protect_last_admin(user)
-      |> Repo.update()
+      Repo.transact(fn ->
+        changeset = User.admin_update_changeset(user, attrs)
+        new_role = Ecto.Changeset.get_field(changeset, :global_role)
+
+        changeset =
+          if User.admin?(user) and new_role != "admin" do
+            # Lock admin rows so two concurrent demotions cannot leave zero admins.
+            admin_ids =
+              from(u in User, where: u.global_role == "admin", lock: "FOR UPDATE", select: u.id)
+              |> Repo.all()
+
+            if length(admin_ids) <= 1 do
+              Ecto.Changeset.add_error(changeset, :global_role, "cannot remove the last admin")
+            else
+              changeset
+            end
+          else
+            changeset
+          end
+
+        Repo.update(changeset)
+      end)
     else
       {:error, :unauthorized}
     end
-  end
-
-  defp maybe_protect_last_admin(changeset, %User{} = user) do
-    new_role = Ecto.Changeset.get_field(changeset, :global_role)
-
-    if User.admin?(user) and new_role != "admin" and admin_count() <= 1 do
-      Ecto.Changeset.add_error(changeset, :global_role, "cannot remove the last admin")
-    else
-      changeset
-    end
-  end
-
-  defp admin_count do
-    Repo.aggregate(from(u in User, where: u.global_role == "admin"), :count)
   end
 
   defp load_users_for_admin(query, opts) do
@@ -238,14 +242,26 @@ defmodule Xamt.Accounts do
   end
 
   @doc """
+  Revokes every session token for the user and returns the deleted raw tokens
+  so callers can broadcast LiveView disconnects.
+  """
+  def revoke_all_user_sessions_with_tokens(%User{} = user) do
+    {count, tokens} =
+      Repo.delete_all(
+        from(t in UserToken,
+          where: t.user_id == ^user.id and t.context == "session",
+          select: t.token
+        )
+      )
+
+    {:ok, count, tokens}
+  end
+
+  @doc """
   Revokes every session token for the user (log out all devices).
   """
   def revoke_all_user_sessions(%User{} = user) do
-    {count, _} =
-      Repo.delete_all(
-        from(t in UserToken, where: t.user_id == ^user.id and t.context == "session")
-      )
-
+    {:ok, count, _tokens} = revoke_all_user_sessions_with_tokens(user)
     {:ok, count}
   end
 
@@ -413,6 +429,6 @@ defmodule Xamt.Accounts do
   end
 
   defp find_unique_username(_base, _attempt) do
-    {:ok, "user" <> Integer.to_string(System.unique_integer([:positive]))}
+    {:ok, "user_" <> Base.encode16(:crypto.strong_rand_bytes(5), case: :lower)}
   end
 end

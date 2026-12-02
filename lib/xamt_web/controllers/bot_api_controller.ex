@@ -99,6 +99,9 @@ defmodule XamtWeb.BotApiController do
   end
 
   defp do_create_message(conn, token, channel_id, params, nonce) do
+    create_opts =
+      if is_binary(nonce), do: [bot_nonce: {token.bot_installation_id, nonce}], else: []
+
     with channel when not is_nil(channel) <- Channels.get_channel(channel_id),
          :ok <- Bots.authorize_channel_action(token, channel, "channel.messages.send"),
          :ok <- RateLimiter.check_rate(token.bot.bot_user_id),
@@ -106,15 +109,24 @@ defmodule XamtWeb.BotApiController do
            Messages.create_message(
              Scope.for_user(token.bot.bot_user),
              channel_id,
-             bot_message_attrs(params)
-           ),
-         :ok <- persist_nonce(token, nonce, message) do
+             bot_message_attrs(params),
+             create_opts
+           ) do
       _ = Bots.log_message_action(token, "message.sent", message, %{"nonce" => nonce})
 
       conn
       |> put_status(:created)
       |> json(%{ok: true, data: serialize_message(message)})
     else
+      {:error, :duplicate_nonce} ->
+        case maybe_existing_nonce(token, nonce) do
+          {:replay, message} ->
+            json(conn, %{ok: true, data: serialize_message(message), replayed: true})
+
+          :continue ->
+            conn |> put_status(:conflict) |> json(%{ok: false, error: "duplicate_nonce"})
+        end
+
       {:error, :insufficient_scope} ->
         conn
         |> put_status(:forbidden)
@@ -331,15 +343,6 @@ defmodule XamtWeb.BotApiController do
     case Bots.find_message_by_nonce(token.bot_installation_id, nonce) do
       %{message: message} when not is_nil(message) -> {:replay, message}
       _ -> :continue
-    end
-  end
-
-  defp persist_nonce(_token, nil, _message), do: :ok
-
-  defp persist_nonce(token, nonce, message) do
-    case Bots.remember_nonce(token.bot_installation_id, nonce, message.id) do
-      {:ok, _} -> :ok
-      {:error, _} -> :ok
     end
   end
 

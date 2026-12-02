@@ -7,6 +7,10 @@ defmodule Xamt.Storage.S3 do
 
   alias Xamt.Storage.S3.Auth
 
+  @io_timeout_ms 15_000
+  @meta_timeout_ms 5_000
+  @connect_timeout_ms 3_000
+
   @impl true
   def put(key, source, opts) when is_binary(source) do
     body =
@@ -25,7 +29,15 @@ defmodule Xamt.Storage.S3 do
         {"content-type", content_type}
       ])
 
-    case Req.put(url, body: body, headers: headers, decode_body: false, redirect: false) do
+    case Req.put(url,
+           body: body,
+           headers: headers,
+           decode_body: false,
+           redirect: false,
+           retry: false,
+           receive_timeout: @io_timeout_ms,
+           connect_options: [timeout: @connect_timeout_ms]
+         ) do
       {:ok, %{status: status}} when status in 200..299 ->
         :ok
 
@@ -45,7 +57,14 @@ defmodule Xamt.Storage.S3 do
     url = object_url(config, key)
     headers = Auth.sign(:delete, url, "", config, [])
 
-    case Req.delete(url, headers: headers, decode_body: false, redirect: false) do
+    case Req.delete(url,
+           headers: headers,
+           decode_body: false,
+           redirect: false,
+           retry: false,
+           receive_timeout: @meta_timeout_ms,
+           connect_options: [timeout: @connect_timeout_ms]
+         ) do
       {:ok, %{status: status}} when status in [200, 204, 404] ->
         :ok
 
@@ -63,7 +82,14 @@ defmodule Xamt.Storage.S3 do
     url = object_url(config, key)
     headers = Auth.sign(:head, url, "", config, [])
 
-    case Req.head(url, headers: headers, decode_body: false, redirect: false) do
+    case Req.head(url,
+           headers: headers,
+           decode_body: false,
+           redirect: false,
+           retry: false,
+           receive_timeout: @meta_timeout_ms,
+           connect_options: [timeout: @connect_timeout_ms]
+         ) do
       {:ok, %{status: 200}} -> true
       _ -> false
     end
@@ -75,7 +101,14 @@ defmodule Xamt.Storage.S3 do
     url = object_url(config, key)
     headers = Auth.sign(:get, url, "", config, [])
 
-    case Req.get(url, headers: headers, decode_body: false, redirect: false) do
+    case Req.get(url,
+           headers: headers,
+           decode_body: false,
+           redirect: false,
+           retry: false,
+           receive_timeout: @io_timeout_ms,
+           connect_options: [timeout: @connect_timeout_ms]
+         ) do
       {:ok, %{status: 200, body: body}} when is_binary(body) ->
         {:ok, body}
 

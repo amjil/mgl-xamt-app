@@ -82,13 +82,11 @@ export const OfflineStore = {
       const tx = db.transaction(this.storeName, "readwrite")
       const store = tx.objectStore(this.storeName)
       const req = store.openCursor()
+      let claimed = null
 
       req.onsuccess = (e) => {
         const cursor = e.target.result
-        if (!cursor) {
-          resolve(null)
-          return
-        }
+        if (!cursor) return
 
         const value = cursor.value
         const claimedAt = value.claimed_at || 0
@@ -97,13 +95,14 @@ export const OfflineStore = {
           return
         }
 
-        const claimed = {...value, status: "sending", claimed_at: now}
+        claimed = {...value, status: "sending", claimed_at: now}
         cursor.update(claimed)
-        resolve(claimed)
       }
 
       req.onerror = () => reject(req.error)
+      tx.oncomplete = () => resolve(claimed)
       tx.onerror = () => reject(tx.error)
+      tx.onabort = () => reject(tx.error || new Error("claim transaction aborted"))
     })
   },
 
@@ -170,6 +169,7 @@ export const OfflineStore = {
 }
 
 export function csrfToken() {
+  if (typeof document === "undefined") return ""
   return document.querySelector("meta[name='csrf-token']")?.getAttribute("content") || ""
 }
 
@@ -190,7 +190,8 @@ export function shouldRetrySyncStatus(status) {
 }
 
 export async function postQueuedMessage(msg) {
-  const csrf = msg.csrf_token || csrfToken()
+  // Prefer the live page CSRF token so re-authenticated sessions do not stall on stale tokens.
+  const csrf = csrfToken() || msg.csrf_token || ""
   const payload = msg.payload || {}
 
   return fetch("/api/messages/sync", {

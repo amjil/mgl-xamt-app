@@ -1,6 +1,14 @@
 defmodule Xamt.Bots.Permissions do
   @moduledoc false
 
+  @known_scopes ~w(
+    channel.messages.read
+    channel.messages.send
+    channel.messages.manage
+    server.members.events
+    server.members.read
+  )
+
   @event_scopes %{
     "member.joined" => "server.members.events",
     "member.left" => "server.members.events",
@@ -13,6 +21,8 @@ defmodule Xamt.Bots.Permissions do
     "interaction.responded" => "channel.messages.read",
     "channel.created" => "channel.messages.read"
   }
+
+  def known_scopes, do: @known_scopes
 
   def required_scope_for_event(event_type), do: Map.get(@event_scopes, event_type)
 

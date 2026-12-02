@@ -9,6 +9,8 @@ defmodule Xamt.Bots do
   alias Xamt.Channels
   alias Xamt.Channels.Channel
   alias Xamt.Servers.ServerMember
+  alias Xamt.Bots.Permissions, as: BotPermissions
+  alias Xamt.Servers.Permissions, as: ServerPermissions
 
   alias Xamt.Bots.{
     Bot,
@@ -27,7 +29,7 @@ defmodule Xamt.Bots do
   def create_bot(creator_user, attrs) do
     Ecto.Multi.new()
     |> Ecto.Multi.run(:bot_user, fn repo, _ ->
-      bot_uid = System.unique_integer([:positive])
+      bot_uid = Base.encode16(:crypto.strong_rand_bytes(6), case: :lower)
       name = Map.get(attrs, "name") || Map.get(attrs, :name) || "Bot"
       avatar_url = Map.get(attrs, "avatar_url") || Map.get(attrs, :avatar_url)
 
@@ -38,6 +40,8 @@ defmodule Xamt.Bots do
         is_bot: true,
         confirmed_at: DateTime.utc_now(:second)
       }
+      |> Ecto.Changeset.change()
+      |> Ecto.Changeset.unique_constraint(:username)
       |> repo.insert()
     end)
     |> Ecto.Multi.run(:bot, fn repo, %{bot_user: bot_user} ->
@@ -117,7 +121,7 @@ defmodule Xamt.Bots do
       })
     end)
     |> Ecto.Multi.run(:bot_member, fn repo, %{installation: _inst} ->
-      ensure_bot_server_member(repo, server_id, bot.bot_user_id)
+      sync_bot_member_permissions(repo, server_id, bot.bot_user_id, granted_scopes)
     end)
     |> Ecto.Multi.run(:subscriptions, fn repo, %{installation: inst} ->
       subs =
@@ -154,10 +158,21 @@ defmodule Xamt.Bots do
     |> Repo.transaction()
   end
 
-  defp ensure_bot_server_member(repo, server_id, bot_user_id) do
+  defp sync_bot_member_permissions(repo, server_id, bot_user_id, granted_scopes) do
+    base_perms = ServerPermissions.default_member_perms()
+
+    perms =
+      if "channel.messages.manage" in List.wrap(granted_scopes) do
+        ServerPermissions.grant(base_perms, :manage_messages)
+      else
+        base_perms
+      end
+
     case repo.get_by(ServerMember, server_id: server_id, user_id: bot_user_id) do
       %ServerMember{} = member ->
-        {:ok, member}
+        member
+        |> ServerMember.permissions_changeset(perms)
+        |> repo.update()
 
       nil ->
         now = DateTime.utc_now(:second)
@@ -169,6 +184,7 @@ defmodule Xamt.Bots do
           role: "member",
           joined_at: now
         })
+        |> Ecto.Changeset.put_change(:permissions, perms)
         |> repo.insert()
     end
   end
@@ -353,17 +369,44 @@ defmodule Xamt.Bots do
         "subscribed_events" => subscribed_events,
         "status" => status
       }) do
+    valid_scopes =
+      granted_scopes
+      |> List.wrap()
+      |> Enum.uniq()
+      |> Enum.filter(&(&1 in BotPermissions.known_scopes()))
+
+    valid_events =
+      subscribed_events
+      |> List.wrap()
+      |> Enum.uniq()
+      |> Enum.filter(&(&1 in BotPermissions.known_event_types()))
+
+    server_channel_ids =
+      inst.server_id
+      |> Channels.list_channels()
+      |> MapSet.new(& &1.id)
+
+    valid_channels =
+      allowed_channel_ids
+      |> List.wrap()
+      |> Enum.uniq()
+      |> Enum.filter(&MapSet.member?(server_channel_ids, &1))
+
     Ecto.Multi.new()
     |> Ecto.Multi.update(:installation, fn _ ->
       BotInstallation.changeset(inst, %{
-        granted_scopes: Enum.uniq(granted_scopes),
-        allowed_channel_ids: Enum.uniq(allowed_channel_ids),
+        granted_scopes: valid_scopes,
+        allowed_channel_ids: valid_channels,
         status: status
       })
     end)
+    |> Ecto.Multi.run(:sync_member_perms, fn repo, %{installation: updated} ->
+      bot = repo.get!(Bot, updated.bot_id)
+      sync_bot_member_permissions(repo, updated.server_id, bot.bot_user_id, valid_scopes)
+    end)
     |> Ecto.Multi.run(:sync_tokens, fn repo, _ ->
       from(t in BotToken, where: t.bot_installation_id == ^inst.id and is_nil(t.revoked_at))
-      |> repo.update_all(set: [scopes: Enum.uniq(granted_scopes)])
+      |> repo.update_all(set: [scopes: valid_scopes])
 
       {:ok, :synced}
     end)
@@ -374,9 +417,7 @@ defmodule Xamt.Bots do
       now = DateTime.utc_now()
 
       new_subs =
-        subscribed_events
-        |> Enum.uniq()
-        |> Enum.map(fn ev ->
+        Enum.map(valid_events, fn ev ->
           %{
             id: Ecto.UUID.generate(),
             bot_installation_id: inst.id,
@@ -406,7 +447,7 @@ defmodule Xamt.Bots do
         metadata: %{
           "status" => updated.status,
           "granted_scopes" => updated.granted_scopes,
-          "subscribed_events" => subscribed_events
+          "subscribed_events" => valid_events
         }
       })
     end)
@@ -507,43 +548,52 @@ defmodule Xamt.Bots do
     |> Repo.all()
   end
 
-  def retry_event_delivery(event_id, actor_user \\ nil) do
-    case Repo.get(BotEvent, event_id) do
-      nil ->
-        {:error, :not_found}
-
-      %BotEvent{status: status} = event when status in ["failed", "dead"] ->
-        now = DateTime.utc_now()
-
-        {1, _} =
-          from(e in BotEvent, where: e.id == ^event.id)
-          |> Repo.update_all(
-            set: [
-              status: "pending",
-              next_attempt_at: now,
-              updated_at: now
-            ]
-          )
-
-        _ =
-          insert_audit(Repo, %{
-            bot_id: event.bot_id,
-            bot_installation_id: event.bot_installation_id,
-            actor_user_id: actor_user && actor_user.id,
-            server_id: event.server_id,
-            channel_id: event.channel_id,
-            action: "delivery.retried",
-            resource_type: "event",
-            resource_id: event.id
-          })
-
-        _ = Xamt.Bots.DeliveryWorker.enqueue(event.id, max_attempts: event.max_retries)
-        {:ok, Repo.get!(BotEvent, event.id)}
-
-      _ ->
-        {:error, :not_retryable}
+  def retry_event_delivery_for_server(event_id, server_id, actor_user \\ nil)
+      when is_binary(event_id) and is_binary(server_id) do
+    case Repo.get_by(BotEvent, id: event_id, server_id: server_id) do
+      nil -> {:error, :not_found}
+      event -> do_retry_event_delivery(event, actor_user)
     end
   end
+
+  def retry_event_delivery(event_id, actor_user \\ nil) do
+    case Repo.get(BotEvent, event_id) do
+      nil -> {:error, :not_found}
+      event -> do_retry_event_delivery(event, actor_user)
+    end
+  end
+
+  defp do_retry_event_delivery(%BotEvent{status: status} = event, actor_user)
+       when status in ["failed", "dead"] do
+    now = DateTime.utc_now()
+
+    {1, _} =
+      from(e in BotEvent, where: e.id == ^event.id)
+      |> Repo.update_all(
+        set: [
+          status: "pending",
+          next_attempt_at: now,
+          updated_at: now
+        ]
+      )
+
+    _ =
+      insert_audit(Repo, %{
+        bot_id: event.bot_id,
+        bot_installation_id: event.bot_installation_id,
+        actor_user_id: actor_user && actor_user.id,
+        server_id: event.server_id,
+        channel_id: event.channel_id,
+        action: "delivery.retried",
+        resource_type: "event",
+        resource_id: event.id
+      })
+
+    _ = Xamt.Bots.DeliveryWorker.enqueue(event.id, max_attempts: event.max_retries)
+    {:ok, Repo.get!(BotEvent, event.id)}
+  end
+
+  defp do_retry_event_delivery(_event, _actor_user), do: {:error, :not_retryable}
 
   def disable_subscription(subscription_id, actor_user \\ nil) do
     case Repo.get(BotSubscription, subscription_id) do
