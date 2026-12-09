@@ -96,6 +96,8 @@ defmodule Xamt.MglId.Auth do
   end
 
   defp claims_from_confirm(%{"data" => data}) when is_map(data) do
+    # Go mgl-id returns amjil_user_id + user_id; preferred_username is optional
+    # (Elixir Boruta sometimes included it; Go confirm payload does not).
     subject = data["amjil_user_id"] || data["user_id"]
     preferred_username = data["preferred_username"] || data["username"]
 

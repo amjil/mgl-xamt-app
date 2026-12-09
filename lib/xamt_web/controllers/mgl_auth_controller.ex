@@ -235,6 +235,16 @@ defmodule XamtWeb.MglAuthController do
             |> put_flash(:error, gettext("Mgl ID link expired. Please try again."))
             |> redirect(to: ~p"/settings")
 
+          # Go mgl-id returns 409 account_link_conflict when the Amjil user or
+          # external id is already linked elsewhere.
+          {:error, {:account_link_confirm, 409, _body}} ->
+            conn
+            |> put_flash(
+              :error,
+              gettext("This Mgl ID account is already connected to another Xamt account.")
+            )
+            |> redirect(to: ~p"/settings")
+
           {:error, _reason} ->
             conn
             |> put_flash(:error, gettext("Could not connect Mgl ID."))

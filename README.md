@@ -48,6 +48,10 @@ Before commit: `mix precommit`.
 | Variable | Notes |
 |----------|--------|
 | `PORT` | HTTP port (default `4002`) |
+| `MGL_ID_ENABLED` | `true` to enable OIDC login |
+| `MGL_ID_ISSUER` | Go mgl-id issuer (dev default `http://100.64.0.8:4004`) |
+| `MGL_ID_CLIENT_ID` / `MGL_ID_CLIENT_SECRET` | Seeded Xamt OAuth client |
+| `MGL_ID_REDIRECT_URI` / `MGL_ID_LINK_REDIRECT_URI` | Must be in the client redirect allow-list |
 | `XAMT_IME_BASE_URL` | IME candidate backend (see below) |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Web Push; required in prod. Generate with `mix web_push_ex.vapid` |
 | `VAPID_SUBJECT` | Push subject (default `mailto:admin@xamt.app`) |
