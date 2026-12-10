@@ -1,0 +1,1987 @@
+/* Messages, quotes, reactions, search — extracted from layout.css */
+
+.xamt-offline-pending {
+  display: contents;
+}
+
+.xamt-message--pending {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.xamt-message__pending-status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  margin-block-start: 0.4rem;
+  font-size: 0.7rem;
+  color: var(--xamt-muted);
+}
+
+.xamt-messages {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: none;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  /* Nested overflow:auto cards steal pans on iOS; this is the only scroller.
+     touch-action is not inherited — apply it to descendants too so a pan
+     that starts on a message still moves the list. */
+  touch-action: pan-x pinch-zoom;
+  padding: 1.5rem 2rem;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1rem;
+  background-color: var(--xamt-bg);
+  /* Faint vertical column guides every 48px, like ruled calligraphy paper */
+  background-image: repeating-linear-gradient(
+    to right,
+    transparent,
+    transparent 47px,
+    color-mix(in srgb, var(--xamt-line) 35%, transparent) 48px
+  );
+  scroll-behavior: smooth;
+}
+
+.xamt-messages * {
+  touch-action: pan-x pinch-zoom;
+}
+
+.xamt-messages audio,
+.xamt-messages iframe,
+.xamt-messages .xamt-voice-bar,
+.xamt-messages .xamt-embed-island,
+.xamt-messages .xamt-embed-island *,
+.xamt-messages .xamt-embed-video {
+  touch-action: auto;
+}
+
+/* Wraps the list + empty state so the jump button can be anchored to it */
+.xamt-messages-region {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Cmd+K palette: vertical-lr query + result columns.
+   Height follows --xamt-vh / --xamt-ime-kb so the panel sits above the
+   Mongolian virtual keyboard on mobile instead of using layout 70vh. */
+.xamt-search-palette {
+  --xamt-search-avail: calc(var(--xamt-vh, 100dvh) - var(--xamt-ime-kb, 0px));
+  writing-mode: horizontal-tb;
+  -webkit-writing-mode: horizontal-tb;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--xamt-search-avail);
+  z-index: var(--xamt-z-search);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 4.5rem 1rem 1.5rem;
+  box-sizing: border-box;
+}
+
+body.mgl-ime-mobile-open .xamt-search-palette {
+  padding-top: max(0.75rem, var(--xamt-safe-top, 0px));
+  padding-bottom: 0.5rem;
+}
+
+.xamt-search-palette__backdrop {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  padding: 0;
+  background: color-mix(in srgb, var(--xamt-shade) 42%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  cursor: default;
+}
+
+.xamt-search-palette__panel {
+  position: relative;
+  z-index: 1;
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+  display: flex;
+  flex-direction: column;
+  height: min(36rem, 100%);
+  max-height: 100%;
+  max-width: min(92vw, 52rem);
+  overflow: auto;
+  border: 1px solid var(--xamt-line);
+  border-radius: 1rem;
+  background: var(--xamt-bg);
+  box-shadow: var(--xamt-shadow);
+  animation: xamt-fade-in 160ms ease;
+}
+
+.xamt-search-palette__form {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  align-self: stretch;
+  /* Physical height matches the IME-aware panel */
+  height: 100%;
+  gap: 0.55rem;
+  flex: 0 0 auto;
+  min-inline-size: 0;
+  min-height: 0;
+  padding: 0.7rem 0.55rem;
+  border-block-end: 1px solid var(--xamt-line);
+  box-sizing: border-box;
+}
+
+.xamt-search-palette__icon {
+  flex: 0 0 auto;
+  width: 1.2rem;
+  height: 1.2rem;
+  color: var(--xamt-muted);
+}
+
+.xamt-search-palette__field {
+  display: flex;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  min-height: 0;
+  min-block-size: 0;
+  align-self: stretch;
+}
+
+.xamt-search-palette__input,
+textarea.xamt-search-palette__input {
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+  font-family: var(--xamt-font-mongol);
+  /* Physical height fills the flexed field; width is the column thickness */
+  height: 100%;
+  width: 2.5rem;
+  inline-size: auto;
+  block-size: 2.5rem;
+  max-inline-size: none;
+  min-height: 4rem;
+  margin: 0;
+  padding: 0.45rem 0.4rem;
+  border: 0;
+  background: transparent;
+  resize: none;
+  overflow-x: hidden;
+  overflow-y: hidden;
+  caret-color: var(--xamt-accent);
+  box-sizing: border-box;
+}
+
+.xamt-search-palette__input::placeholder {
+  color: var(--xamt-muted);
+}
+
+.xamt-search-palette__kbd {
+  flex: 0 0 auto;
+  padding: 0.45rem 0.2rem;
+  border: 1px solid var(--xamt-line);
+  border-radius: 0.4rem;
+  background: var(--xamt-bg-2);
+  color: var(--xamt-muted);
+  font-family: var(--xamt-font-ui);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.xamt-search-palette__kbd--inline {
+  position: static;
+  transform: none;
+  margin-inline-start: 0.35rem;
+}
+
+.xamt-search-palette__results {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: 0.6rem;
+  overflow: auto;
+}
+
+.xamt-search-palette__empty {
+  margin: 0;
+  padding: 1.25rem 0.75rem;
+  color: var(--xamt-muted);
+  font-family: var(--xamt-font-ui);
+}
+
+.xamt-search-result {
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+  display: flex;
+  /* vertical-lr column = physical left → right: meta rail, then content */
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.65rem;
+  width: auto;
+  max-block-size: 16rem;
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid transparent;
+  border-radius: 0.75rem;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease;
+}
+
+.xamt-search-result:hover,
+.xamt-saved__jump:hover {
+  background: var(--xamt-bg-2);
+  border-color: var(--xamt-line);
+}
+
+.xamt-search-result__meta {
+  display: flex;
+  /* vertical-lr row = physical top → bottom: author, channel, date */
+  flex-direction: row;
+  align-items: flex-start;
+  flex: 0 0 auto;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+  color: var(--xamt-muted);
+}
+
+.xamt-search-result__author {
+  font-weight: 700;
+  color: var(--xamt-text);
+}
+
+.xamt-search-result__source {
+  display: flex;
+  /* vertical-lr column = physical left → right: channel, then date */
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+}
+
+.xamt-search-result__channel {
+  color: var(--xamt-muted);
+}
+
+.xamt-search-result__date {
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: sideways;
+  -webkit-text-orientation: sideways;
+  font-family: var(--xamt-font-ui);
+  font-variant-numeric: lining-nums tabular-nums;
+  font-size: 0.75rem;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  color: var(--xamt-muted);
+}
+
+.xamt-search-result__content {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  max-block-size: 12rem;
+  padding: 0.5rem 0.6rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-radius: 0.45rem;
+  background: var(--xamt-bg-3);
+}
+
+.xamt-saved__list {
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  height: min(32rem, 70vh);
+}
+
+.xamt-saved__card {
+  position: relative;
+  border: 1px solid var(--xamt-line);
+  border-radius: 0.9rem;
+  background: color-mix(in srgb, var(--xamt-bg-2) 72%, transparent);
+}
+
+.xamt-saved__unsave {
+  position: absolute;
+  top: 0.65rem;
+  right: 0.65rem;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--xamt-line);
+  border-radius: 999px;
+  background: var(--xamt-bg);
+  color: var(--xamt-accent);
+  cursor: pointer;
+  transition:
+    transform 160ms ease,
+    color 160ms ease,
+    border-color 160ms ease;
+}
+
+.xamt-saved__unsave:hover {
+  transform: translateY(-1px);
+  color: var(--xamt-accent-2);
+  border-color: var(--xamt-line-strong);
+}
+
+.xamt-rail__saved {
+  display: grid;
+  place-items: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 0.75rem;
+  color: var(--xamt-muted);
+  text-decoration: none;
+  transition:
+    color 160ms ease,
+    background-color 160ms ease,
+    transform 160ms ease;
+}
+
+.xamt-rail__saved:hover {
+  color: var(--xamt-accent-2);
+  background: var(--xamt-accent-soft);
+  transform: translateY(-1px);
+}
+
+.xamt-home__toolbar-actions {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.xamt-home__toolbar-actions .xamt-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+/* Hug the written columns. The card is stretched to the pane height, so long
+   text wraps to extra columns (the card grows right) instead of a nested
+   scroller that eats mobile pans. */
+.xamt-message__content {
+  flex: 0 0 auto;
+  align-self: stretch;
+  height: 100%;
+  inline-size: 100%;
+  max-inline-size: 100%;
+  width: fit-content;
+  min-width: 0;
+  overflow: visible;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+.xamt-text-body {
+  width: fit-content;
+  min-width: 0;
+  transition: max-width 0.3s ease-out;
+}
+
+/* vertical-lr: width caps how many columns show; overflow is to the right. */
+.xamt-text-body.xamt-text-collapsed {
+  max-width: 220px;
+  overflow-x: hidden;
+}
+
+.xamt-read-more-mask {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 140px;
+  /* Keep layout axes physical so flex pins the button to the bottom-right;
+     the button itself stays vertical-lr for its label. */
+  writing-mode: horizontal-tb;
+  -webkit-writing-mode: horizontal-tb;
+  background: linear-gradient(to right, transparent, var(--xamt-bg) 65%);
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding-right: 0;
+  padding-bottom: 0.35rem;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.xamt-read-more-mask.is-expanded {
+  background: none;
+  width: auto;
+  /* Sit just past the text edge so the button does not cover columns. */
+  right: auto;
+  left: 100%;
+  margin-left: 0.35rem;
+  padding-right: 0;
+}
+
+.xamt-read-more-mask .xamt-btn-read-more {
+  pointer-events: auto;
+}
+
+.xamt-btn-read-more {
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+  background-color: var(--xamt-accent);
+  color: #ffffff;
+  border: 0;
+  border-radius: 9999px;
+  padding: 1rem 0.5rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  cursor: pointer;
+  box-shadow: -4px 0 12px rgba(0, 0, 0, 0.1);
+}
+
+.xamt-message__content .block-wrapper,
+.xamt-message__content .block-content,
+.xamt-message__content p,
+.xamt-message__content h1,
+.xamt-message__content h2,
+.xamt-message__content h3,
+.xamt-message__content h4,
+.xamt-message__content blockquote,
+.xamt-message__content ul,
+.xamt-message__content ol,
+.xamt-message__content pre {
+  margin: 0;
+  width: fit-content;
+  min-width: 0;
+  max-height: 100%;
+}
+
+.xamt-message__content .block-content {
+  white-space: pre-wrap;
+}
+
+/* Right-edge indicator when new messages arrive while reading history.
+   Anchored to .xamt-messages-region (position: relative). Under vertical-lr
+   the composer sits to the physical right of the list, so right + vertical
+   center is the natural “latest” cue — not a Latin-style bottom pill. */
+.xamt-jump-latest {
+  position: absolute;
+  top: 50%;
+  right: 0.75rem;
+  z-index: var(--xamt-z-jump);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+  padding: 0.85rem 0.55rem;
+  border: 1px solid color-mix(in srgb, var(--xamt-accent) 55%, var(--xamt-line-strong));
+  border-radius: 999px;
+  background: var(--xamt-accent);
+  color: #fff;
+  box-shadow:
+    0 10px 22px color-mix(in srgb, var(--xamt-accent) 28%, transparent),
+    var(--xamt-shadow);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%) translateX(120%);
+  transition:
+    opacity 280ms ease,
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 160ms ease;
+}
+
+.xamt-jump-latest:hover {
+  background: color-mix(in srgb, var(--xamt-accent) 82%, #0f3d2c);
+}
+
+.xamt-jump-latest.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(-50%) translateX(0);
+}
+
+.xamt-jump-latest__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 1.35em;
+  padding: 0.15em 0.2em;
+  border-radius: 999px;
+  background: color-mix(in srgb, #fff 22%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+
+.xamt-jump-latest__icon {
+  flex: 0 0 auto;
+  animation: xamt-jump-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes xamt-jump-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: translateX(0);
+  }
+
+  50% {
+    opacity: 1;
+    transform: translateX(0.2rem);
+  }
+}
+
+.xamt-messages__load {
+  align-self: center;
+  color: var(--xamt-muted);
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+
+/* Sticky day label: peer dividers overlap via DOM order + sticky left.
+   Stretch to the pane height; label sits at the physical bottom. */
+.xamt-date-divider {
+  position: sticky;
+  left: 1rem; /* match .xamt-messages padding */
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  /* vertical-lr + flex row: main axis is top→bottom */
+  justify-content: flex-end;
+  align-self: stretch;
+  flex: 0 0 auto;
+  contain: layout;
+  pointer-events: none;
+  padding-block-end: 0.25rem;
+}
+
+.xamt-date-divider__text {
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+  /* opacity (not color-mix alone): same-bg-on-same-bg looked opaque */
+  background-color: var(--xamt-bg);
+  color: var(--xamt-muted);
+  border: 1px solid var(--xamt-line-strong);
+  border-radius: 9999px;
+  padding: 0.9rem 0.22rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.32;
+  box-shadow: none;
+}
+
+.xamt-message {
+  position: relative;
+  display: flex;
+  /*
+   * vertical-lr: flex row stacks top → bottom.
+   * Avatar on top (left-aligned); name, content, and buttons sit below it.
+   */
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 0.75rem;
+  flex: 0 0 auto;
+  width: fit-content;
+  padding: 0.85rem 0.65rem;
+  border-radius: 1rem;
+  border-left: 2px solid transparent;
+  overflow: visible;
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+  animation: xamt-message-in 220ms ease;
+}
+
+@keyframes xamt-message-in {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.xamt-message:hover,
+.xamt-message:focus-within {
+  background-color: color-mix(in srgb, var(--xamt-bg-2) 65%, transparent);
+  border-left-color: color-mix(in srgb, var(--xamt-accent) 45%, transparent);
+  z-index: 2;
+}
+
+/* Soft glow for pinned messages */
+.xamt-message.is-pinned {
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--xamt-accent-2) 8%, transparent),
+    transparent 85%
+  );
+  border-top: 2px solid var(--xamt-accent-2);
+}
+
+.xamt-message__header {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  flex: 0 0 auto;
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+/* Same footprint as the avatar so grouped bodies line up with normal ones. */
+.xamt-message__header--spacer {
+  pointer-events: none;
+}
+
+.xamt-message__avatar {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.75rem;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(160deg, var(--xamt-bg-3), color-mix(in srgb, var(--xamt-accent) 22%, var(--xamt-bg-3)));
+  border: 1px solid var(--xamt-line);
+  font-family: var(--xamt-font-mongol);
+  flex: 0 0 auto;
+  color: var(--xamt-accent-2);
+}
+
+.xamt-avatar-wrap {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+.xamt-avatar-wrap:hover,
+.xamt-avatar-wrap:has(.xamt-status-badge:hover) {
+  z-index: 5;
+}
+
+.xamt-status-avatar-btn {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+}
+
+.xamt-status-avatar-btn:hover {
+  filter: brightness(1.06);
+}
+
+.xamt-status-avatar-btn:focus-visible {
+  outline: 2px solid var(--xamt-accent-2);
+  outline-offset: 2px;
+}
+
+.status-badge-container {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.xamt-status-badge {
+  position: absolute;
+  bottom: -0.2rem;
+  right: -0.2rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.15rem;
+  height: 1.15rem;
+  font-size: 0.7rem;
+  line-height: 1;
+  background: var(--xamt-bg);
+  border: 2px solid var(--xamt-bg-2);
+  border-radius: 999px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+  z-index: 2;
+  writing-mode: horizontal-tb;
+  -webkit-writing-mode: horizontal-tb;
+  text-orientation: mixed;
+  pointer-events: auto;
+}
+
+.xamt-status-badge__emoji {
+  line-height: 1;
+}
+
+.xamt-status-badge__tip {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  left: 50%;
+  transform: translateX(-50%);
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+  font-family: var(--xamt-font-mongol);
+  font-size: 0.78rem;
+  line-height: 1.65;
+  letter-spacing: 0.04em;
+  max-block-size: 12rem;
+  padding: 0.4rem 0.35rem;
+  border-radius: 0.45rem;
+  background: var(--xamt-text);
+  color: var(--xamt-bg);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 30;
+  transition: opacity 160ms ease;
+}
+
+.xamt-avatar-wrap:hover .xamt-status-badge__tip,
+.xamt-status-badge:hover .xamt-status-badge__tip,
+.xamt-status-badge:focus-within .xamt-status-badge__tip {
+  opacity: 1;
+}
+
+.xamt-status-badge.is-pop {
+  animation: xamt-status-pop 280ms ease-out;
+}
+
+@keyframes xamt-status-pop {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.xamt-message__body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  width: fit-content;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+}
+
+.xamt-message__meta {
+  display: flex;
+  flex-direction: row;
+  gap: 0.5rem;
+  align-items: flex-start;
+  align-self: stretch;
+  font-size: 0.85rem;
+  color: var(--xamt-muted);
+}
+
+.xamt-message__username {
+  color: var(--xamt-text);
+  flex: 0 0 auto;
+}
+
+/* Role-colored nicknames — specificity beats the default username color */
+.xamt-message__username.xamt-role--admin,
+.xamt-pinned-card__name.xamt-role--admin,
+.xamt-member__name.xamt-role--admin,
+.xamt-role--admin {
+  color: var(--xamt-role-admin);
+}
+
+.xamt-message__username.xamt-role--creator,
+.xamt-pinned-card__name.xamt-role--creator,
+.xamt-member__name.xamt-role--creator,
+.xamt-role--creator {
+  color: var(--xamt-role-creator);
+}
+
+/* Vertical-lr role badge (capsule along the column) */
+.xamt-role-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  /* In vertical-lr, block padding stretches the capsule along the text flow */
+  padding: 0.4rem 0.15rem;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  flex-shrink: 0;
+  line-height: 1.2;
+}
+
+.xamt-role-badge--admin {
+  color: var(--xamt-role-admin);
+  background: var(--xamt-role-admin-soft);
+  border-color: var(--xamt-role-admin-line);
+}
+
+.xamt-role-badge--creator {
+  color: var(--xamt-role-creator);
+  background: var(--xamt-role-creator-soft);
+  border-color: var(--xamt-role-creator-line);
+}
+
+/* Member columns stay vertical-lr so the capsule runs with the name */
+.xamt-member .xamt-role-badge {
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+}
+
+/* Horizontal chrome (profile sidebar, etc.) flips padding back to row capsules */
+.xamt-sidebar .xamt-role-badge {
+  padding: 0.15rem 0.4rem;
+  writing-mode: horizontal-tb;
+  -webkit-writing-mode: horizontal-tb;
+}
+
+.xamt-message__edited {
+  flex: 0 0 auto;
+  font-size: 0.75rem;
+}
+
+.xamt-message__pinned {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  color: var(--xamt-accent);
+  opacity: 0.9;
+}
+
+/* Rotate the whole timestamp as one run and pin it to the card foot. */
+.xamt-message__time {
+  position: absolute;
+  bottom: 0.45rem;
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: sideways;
+  -webkit-text-orientation: sideways;
+  font-family: var(--xamt-font-ui);
+  font-variant-numeric: lining-nums tabular-nums;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+/* Quoted parent, both inside a message and above the composer */
+.xamt-quote,
+.xamt-reply-snippet,
+.xamt-reply-bar {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.35rem;
+  border: 0;
+  border-left: 3px solid var(--xamt-accent);
+  border-radius: 0.35rem 0.65rem 0.65rem 0.35rem;
+  background-color: color-mix(in srgb, var(--xamt-bg-2) 80%, transparent);
+  color: var(--xamt-muted);
+  font-size: 0.85rem;
+  text-align: start;
+  cursor: pointer;
+  max-block-size: 100%;
+  overflow: clip;
+  opacity: 0.85;
+  transition: opacity 0.15s ease, transform 0.15s ease, background-color 0.15s ease;
+}
+
+.xamt-quote:hover,
+.xamt-reply-snippet:hover {
+  opacity: 1;
+  transform: translateX(-2px);
+  background-color: color-mix(in srgb, var(--xamt-accent) 16%, var(--xamt-bg-2));
+}
+
+.xamt-quote__mark {
+  color: var(--xamt-accent);
+  flex: 0 0 auto;
+}
+
+.xamt-quote__author {
+  color: var(--xamt-text);
+  flex: 0 0 auto;
+}
+
+.xamt-quote__text {
+  min-height: 0;
+  max-block-size: 100%;
+  overflow: clip;
+}
+
+.xamt-reply-bar {
+  cursor: default;
+  flex: 0 0 auto;
+  align-self: stretch;
+}
+
+/* Landing flash after following a quote (replayable via reflow + class toggle) */
+@keyframes xamt-highlight-flash {
+  0% {
+    background-color: transparent;
+    box-shadow: none;
+  }
+  15%,
+  50% {
+    background-color: var(--xamt-gold-soft);
+    box-shadow: inset 0 0 0 1px var(--xamt-accent-2);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: none;
+  }
+}
+
+.xamt-message.is-highlighted {
+  animation: xamt-highlight-flash 2.5s ease-in-out;
+}
+
+.xamt-message--mentioned {
+  background: color-mix(in srgb, var(--xamt-accent) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--xamt-accent) 28%, transparent);
+}
+
+.xamt-message--editing {
+  background: var(--xamt-gold-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--xamt-accent-2) 35%, transparent);
+}
+
+.xamt-message--deleted {
+  opacity: 0.88;
+}
+
+.xamt-message__tombstone {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.45rem 0.5rem;
+  border: 1px dashed var(--xamt-line);
+  border-radius: 0.5rem;
+  color: var(--xamt-muted);
+  font-size: 0.85rem;
+  font-style: italic;
+}
+
+.xamt-message__tombstone .hero-trash,
+.xamt-message__tombstone [class*="hero-trash"] {
+  flex: 0 0 auto;
+}
+
+.xamt-mention {
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+  display: inline-block;
+  padding: 0.2em 0.15em;
+  border-radius: 0.45em;
+  background: var(--xamt-accent-soft);
+  color: var(--xamt-accent);
+  font-family: var(--xamt-font-mongol);
+  font-weight: 600;
+  text-decoration: none;
+  line-height: 1.75;
+  white-space: nowrap;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+a.xamt-mention:hover {
+  background: color-mix(in srgb, var(--xamt-accent) 28%, transparent);
+  color: var(--xamt-accent-2);
+}
+
+.xamt-mention[data-you="true"] {
+  background: color-mix(in srgb, var(--xamt-accent) 32%, transparent);
+  color: var(--xamt-accent-2);
+}
+
+/* Same 1.7rem box for the ⋮ toggle, clicked chips, and the picker. */
+.xamt-reactions {
+  --xamt-chip-size: 1.7rem;
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 0.25rem;
+  margin-block-start: 0.1rem;
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+.xamt-reaction {
+  writing-mode: horizontal-tb;
+  -webkit-writing-mode: horizontal-tb;
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 0.15rem;
+  width: var(--xamt-chip-size);
+  height: var(--xamt-chip-size);
+  border: 1px solid var(--xamt-line);
+  border-radius: 0.75rem;
+  background: var(--xamt-bg-2);
+  color: var(--xamt-muted);
+  font-size: 0.8rem;
+  line-height: 1;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.xamt-reaction:hover {
+  transform: translateX(-1px);
+  border-color: var(--xamt-line-strong);
+}
+
+.xamt-reaction.is-mine {
+  background: var(--xamt-accent-soft);
+  border-color: color-mix(in srgb, var(--xamt-accent) 50%, transparent);
+  color: var(--xamt-text);
+}
+
+.xamt-reaction__emoji {
+  writing-mode: horizontal-tb;
+  -webkit-writing-mode: horizontal-tb;
+  text-orientation: mixed;
+  -webkit-text-orientation: mixed;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  line-height: 1;
+  font-style: normal;
+}
+
+.xamt-reaction__count {
+  position: absolute;
+  right: 0.06rem;
+  bottom: 0.04rem;
+  writing-mode: horizontal-tb;
+  -webkit-writing-mode: horizontal-tb;
+  font-family: var(--xamt-font-ui);
+  font-variant-numeric: lining-nums tabular-nums;
+  font-size: 0.55rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  max-width: calc(100% - 0.12rem);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.xamt-reaction[data-digits="2"] .xamt-reaction__count {
+  font-size: 0.48rem;
+  letter-spacing: -0.02em;
+}
+
+/* 3+ digits cannot sit in the corner — keep the 1.7rem width and grow down. */
+.xamt-reaction[data-digits]:not([data-digits="1"]):not([data-digits="2"]) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.08rem;
+  height: auto;
+  min-height: var(--xamt-chip-size);
+  padding: 0.14rem 0.08rem 0.2rem;
+}
+
+.xamt-reaction[data-digits]:not([data-digits="1"]):not([data-digits="2"]) .xamt-reaction__count {
+  position: static;
+  right: auto;
+  bottom: auto;
+  max-width: 100%;
+  font-size: 0.5rem;
+  letter-spacing: -0.03em;
+}
+
+.xamt-reaction[data-digits="4"] .xamt-reaction__count,
+.xamt-reaction[data-digits="5"] .xamt-reaction__count,
+.xamt-reaction[data-digits="6"] .xamt-reaction__count {
+  font-size: 0.4rem;
+}
+
+.xamt-reaction-picker {
+  display: flex;
+  flex-direction: row;
+  gap: 0.2rem;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+}
+
+.xamt-message:hover .xamt-reaction-picker,
+.xamt-reaction-picker:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* No hover on touch — keep the picker reachable */
+@media (pointer: coarse) {
+  .xamt-reaction-picker {
+    opacity: 0.65;
+    pointer-events: auto;
+  }
+}
+
+.xamt-message:has(.xamt-message__menu[open]) {
+  z-index: 4;
+}
+
+.xamt-message__menu {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  writing-mode: horizontal-tb;
+  -webkit-writing-mode: horizontal-tb;
+  font-family: var(--xamt-font-ui);
+}
+
+.xamt-message__menu[open] {
+  z-index: 6;
+}
+
+.xamt-message__menu > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.xamt-message__menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.xamt-message__menu-toggle {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: var(--xamt-chip-size);
+  height: var(--xamt-chip-size);
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--xamt-line);
+  border-radius: 0.75rem;
+  background: var(--xamt-bg-2);
+  color: var(--xamt-muted);
+  box-sizing: border-box;
+  writing-mode: horizontal-tb;
+  -webkit-writing-mode: horizontal-tb;
+  touch-action: pan-x pinch-zoom;
+  -webkit-tap-highlight-color: color-mix(in srgb, var(--xamt-accent) 18%, transparent);
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    transform 140ms ease;
+}
+
+.xamt-message__menu-toggle:hover {
+  transform: translateX(-1px);
+  border-color: var(--xamt-line-strong);
+  color: var(--xamt-accent-2);
+}
+
+.xamt-message__menu[open] > .xamt-message__menu-toggle {
+  background: var(--xamt-accent-soft);
+  border-color: color-mix(in srgb, var(--xamt-accent) 50%, transparent);
+  color: var(--xamt-text);
+}
+
+.xamt-message__actions {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  left: 50%;
+  z-index: 5;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  writing-mode: horizontal-tb;
+  -webkit-writing-mode: horizontal-tb;
+  gap: 0.1rem;
+  margin: 0;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--xamt-line-strong);
+  border-radius: 9999px;
+  background: var(--xamt-surface-glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: var(--xamt-shadow-card);
+  transform: translateX(-50%) translateY(-4px) scale(0.96);
+  transition: opacity 0.18s ease, transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.xamt-message__menu[open] > .xamt-message__actions {
+  display: flex;
+  transform: translateX(-50%) translateY(0) scale(1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .xamt-message:hover .xamt-message__actions {
+    display: flex;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+}
+
+.xamt-message__action {
+  border: 0;
+  background: transparent;
+  color: var(--xamt-muted);
+  cursor: pointer;
+  width: 1.7rem;
+  height: 1.7rem;
+  padding: 0;
+  border-radius: 0.5rem;
+  display: grid;
+  place-items: center;
+  touch-action: pan-x pinch-zoom;
+  -webkit-tap-highlight-color: color-mix(in srgb, var(--xamt-accent) 18%, transparent);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    transform 140ms ease;
+}
+
+.xamt-message__action.is-active {
+  color: var(--xamt-accent);
+}
+
+.xamt-message__action:hover {
+  background: var(--xamt-bg-3);
+  color: var(--xamt-accent-2);
+  transform: translateY(-1px);
+}
+
+.xamt-message__action--danger:hover {
+  background: color-mix(in srgb, #d46a6a 16%, var(--xamt-bg-2));
+  color: #d46a6a;
+}
+
+@media (max-width: 960px) {
+  .xamt-message__action {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .xamt-messages {
+    padding: 0.75rem 1rem;
+    gap: 0.75rem;
+  }
+}
+
+/* Horizontal-tb island inside a vertical-lr column.
+   Native <audio> and <iframe> controls collapse if they inherit vertical-lr.
+   max-height caps the island's physical height, which is the space a
+   vertical-lr column spends extending to the right. */
+.xamt-embed-island {
+  display: inline-block;
+  max-height: 100%;
+  max-width: min(20rem, 70vh);
+  margin-block-start: 0.65rem;
+  flex-shrink: 0;
+  vertical-align: top;
+  unicode-bidi: isolate;
+  writing-mode: horizontal-tb;
+  -webkit-writing-mode: horizontal-tb;
+  text-orientation: mixed;
+  font-family: var(--xamt-font-ui), system-ui, -apple-system, sans-serif;
+  line-height: 1.4;
+  letter-spacing: normal;
+}
+
+.xamt-embed-island,
+.xamt-embed-island * {
+  writing-mode: horizontal-tb;
+  -webkit-writing-mode: horizontal-tb;
+  text-orientation: mixed;
+}
+
+.xamt-embed-video {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  width: min(20rem, 70vh);
+  max-width: 100%;
+}
+
+.xamt-embed-island iframe {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  height: auto;
+  min-height: 11.25rem;
+  max-width: 100%;
+  border: 0;
+  border-radius: 0.75rem;
+  background: #000;
+  box-shadow: var(--xamt-shadow);
+  /* Avoid clipping the player's fullscreen chrome on mobile WebViews. */
+  overflow: visible;
+}
+
+.xamt-embed-video__open {
+  align-self: flex-start;
+  color: var(--xamt-muted);
+  font-size: 0.75rem;
+  line-height: 1.3;
+  text-decoration: underline;
+  text-underline-offset: 0.12em;
+}
+
+.xamt-embed-video__open:hover {
+  color: var(--xamt-accent);
+}
+
+.xamt-embed-audio {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.85rem;
+  width: min(20rem, 70vh);
+  padding: 0.75rem;
+  border: 1px solid var(--xamt-line);
+  border-radius: 0.75rem;
+  background: var(--xamt-bg-2);
+}
+
+.xamt-embed-audio__cover {
+  width: 4rem;
+  height: 4rem;
+  flex: 0 0 auto;
+  object-fit: cover;
+  border-radius: 0.45rem;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+}
+
+.xamt-embed-audio__body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.xamt-embed-audio__title {
+  display: block;
+  overflow: hidden;
+  color: var(--xamt-accent-2);
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.35;
+  text-decoration: none;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.xamt-embed-audio__title:hover {
+  color: var(--xamt-accent);
+}
+
+.xamt-embed-audio__meta {
+  margin: 0.2rem 0 0;
+  color: var(--xamt-muted);
+  font-size: 0.75rem;
+}
+
+.xamt-embed-island audio {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 2rem;
+  margin-top: 0.45rem;
+  outline: none;
+  accent-color: var(--xamt-accent);
+}
+
+.xamt-link-preview {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--xamt-line);
+  border-radius: 0.75rem;
+  background: var(--xamt-bg-2);
+  text-decoration: none;
+  overflow: hidden;
+  width: min(18rem, 70vh);
+  max-width: 100%;
+  flex-shrink: 0;
+  writing-mode: horizontal-tb;
+  -webkit-writing-mode: horizontal-tb;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease;
+}
+
+.xamt-link-preview:hover {
+  background: var(--xamt-bg-3);
+  border-color: var(--xamt-accent);
+}
+
+.xamt-link-preview__img {
+  width: 100%;
+  height: 8rem;
+  object-fit: cover;
+  border-bottom: 1px solid var(--xamt-line);
+}
+
+.xamt-link-preview__body {
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.35rem;
+}
+
+.xamt-link-preview__title,
+.xamt-link-preview__desc {
+  writing-mode: horizontal-tb;
+  -webkit-writing-mode: horizontal-tb;
+  text-orientation: mixed;
+  font-family: var(--xamt-font-ui), system-ui, -apple-system, sans-serif;
+  letter-spacing: normal;
+  line-height: 1.4;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+}
+
+.xamt-link-preview__title {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--xamt-accent-2);
+  -webkit-line-clamp: 2;
+}
+
+.xamt-link-preview__desc {
+  font-size: 0.75rem;
+  color: var(--xamt-muted);
+  margin: 0;
+  -webkit-line-clamp: 3;
+}
+
+.xamt-typing {
+  padding: 0 1rem 0.35rem;
+  color: var(--xamt-muted);
+  font-size: 0.85rem;
+  /* Reserved slot: block axis is width under vertical-lr, so the composer
+     does not jump when a batched typing diff arrives. */
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+}
+
+.xamt-message__audio {
+  writing-mode: horizontal-tb;
+  -webkit-writing-mode: horizontal-tb;
+  text-orientation: mixed;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  --voice-duration: 30;
+  --voice-progress: 0;
+  width: 2.5rem;
+  flex: 0 0 auto;
+}
+
+.xamt-voice-bar__media {
+  position: absolute;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.xamt-voice-bar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+  height: calc(4rem + clamp(1, var(--voice-duration), 60) * 0.2rem);
+  max-height: min(16rem, calc(var(--xamt-vh) - 10rem));
+  margin: 0;
+  padding: 0.55rem 0.2rem;
+  border: 0;
+  border-radius: 0.4rem;
+  overflow: hidden;
+  cursor: pointer;
+  color: var(--xamt-accent);
+  background: color-mix(in srgb, var(--xamt-accent) 16%, var(--xamt-bg-2));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--xamt-accent) 28%, transparent);
+  transition:
+    transform 0.16s ease,
+    box-shadow 0.16s ease,
+    background 0.16s ease;
+}
+
+.xamt-voice-bar:hover {
+  transform: translateY(-1px);
+  background: color-mix(in srgb, var(--xamt-accent) 24%, var(--xamt-bg-2));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--xamt-accent) 40%, transparent),
+    0 6px 16px color-mix(in srgb, var(--xamt-accent) 18%, transparent);
+}
+
+.xamt-voice-bar:active {
+  transform: translateY(0);
+}
+
+.xamt-voice-bar.is-playing {
+  background: color-mix(in srgb, var(--xamt-accent) 32%, var(--xamt-bg-2));
+  color: var(--xamt-accent-2);
+}
+
+.xamt-voice-bar__progress {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: calc(var(--voice-progress, 0) * 100%);
+  background: color-mix(in srgb, var(--xamt-accent) 38%, transparent);
+  pointer-events: none;
+  transition: height 0.12s linear;
+}
+
+.xamt-voice-bar__play,
+.xamt-voice-bar__stop {
+  position: relative;
+  z-index: 1;
+}
+
+.xamt-voice-bar__stop {
+  display: none;
+}
+
+.xamt-voice-bar.is-playing .xamt-voice-bar__play {
+  display: none;
+}
+
+.xamt-voice-bar.is-playing .xamt-voice-bar__stop {
+  display: block;
+}
+
+.xamt-voice-bar__unread {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: #e11d48;
+  box-shadow: 0 0 0 1px color-mix(in srgb, #e11d48 35%, transparent);
+}
+
+.xamt-message__audio.is-played .xamt-voice-bar__unread {
+  display: none;
+}
+
+/* Photo wall: under vertical-lr, columns fill top→bottom then extend right. */
+.xamt-media-grid {
+  --xamt-media-cell: 72px;
+  display: grid;
+  gap: 0.3rem;
+  border-radius: 0.4rem;
+  overflow: hidden;
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  flex: 0 0 auto;
+}
+
+.xamt-media-grid__cell {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.xamt-media-grid__cell img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: opacity 0.2s ease;
+  display: block;
+}
+
+.xamt-media-grid__cell:hover img {
+  opacity: 0.85;
+}
+
+.xamt-media-grid__more {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  font-size: 1.1rem;
+  font-weight: 600;
+  writing-mode: horizontal-tb;
+  -webkit-writing-mode: horizontal-tb;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+}
+
+.xamt-media-grid[data-count="1"] {
+  grid-template-rows: minmax(96px, 140px);
+  grid-auto-columns: minmax(96px, 140px);
+}
+
+.xamt-media-grid[data-count="2"] {
+  grid-template-rows: var(--xamt-media-cell) var(--xamt-media-cell);
+  grid-auto-columns: 108px;
+}
+
+.xamt-media-grid[data-count="3"] {
+  grid-template-rows: var(--xamt-media-cell) var(--xamt-media-cell);
+  grid-template-columns: 108px var(--xamt-media-cell);
+}
+
+.xamt-media-grid[data-count="3"] > :first-child {
+  grid-row: 1 / 3;
+}
+
+/* 4: 2 columns × 2 */
+.xamt-media-grid[data-count="4"] {
+  grid-template-rows: var(--xamt-media-cell) var(--xamt-media-cell);
+  grid-auto-columns: var(--xamt-media-cell);
+  grid-auto-flow: column;
+}
+
+/* 5: top spans 2 columns, then 2×2 */
+.xamt-media-grid[data-count="5"] {
+  grid-template-columns: var(--xamt-media-cell) var(--xamt-media-cell);
+  grid-template-rows: var(--xamt-media-cell) var(--xamt-media-cell) var(--xamt-media-cell);
+}
+
+.xamt-media-grid[data-count="5"] > :first-child {
+  grid-column: 1 / 3;
+}
+
+/* 6: 2 columns × 3 */
+.xamt-media-grid[data-count="6"] {
+  grid-template-rows: repeat(3, var(--xamt-media-cell));
+  grid-auto-columns: var(--xamt-media-cell);
+  grid-auto-flow: column;
+}
+
+/* 7: top spans 2 columns, then 2×3 */
+.xamt-media-grid[data-count="7"] {
+  grid-template-columns: var(--xamt-media-cell) var(--xamt-media-cell);
+  grid-template-rows: var(--xamt-media-cell) repeat(3, var(--xamt-media-cell));
+}
+
+.xamt-media-grid[data-count="7"] > :first-child {
+  grid-column: 1 / 3;
+}
+
+/* 8 and overflow preview (first 8): 2 columns × 4 */
+.xamt-media-grid[data-count="8"],
+.xamt-media-grid[data-count="overflow"] {
+  grid-template-rows: repeat(4, var(--xamt-media-cell));
+  grid-auto-columns: var(--xamt-media-cell);
+  grid-auto-flow: column;
+}
+
+/* Fullscreen gallery — keep chrome in horizontal-tb. */
+.xamt-lightbox {
+  writing-mode: horizontal-tb;
+  -webkit-writing-mode: horizontal-tb;
+  text-orientation: mixed;
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(0 0 0 / 0.95);
+  backdrop-filter: blur(4px);
+  touch-action: pan-y;
+}
+
+.xamt-lightbox__image {
+  max-width: 90vw;
+  max-height: 90vh;
+  object-fit: contain;
+  border-radius: 0.5rem;
+  box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.5);
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.xamt-lightbox__close {
+  position: absolute;
+  top: 1.5rem;
+  right: 1.5rem;
+  color: rgb(255 255 255 / 0.5);
+  transition: color 0.15s ease;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  padding: 0.25rem;
+}
+
+.xamt-lightbox__close:hover {
+  color: #fff;
+}
+
+.xamt-lightbox__nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  color: rgb(255 255 255 / 0.5);
+  transition: color 0.15s ease;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  padding: 1rem;
+}
+
+.xamt-lightbox__nav:hover {
+  color: #fff;
+}
+
+.xamt-lightbox__nav--prev {
+  left: 1.5rem;
+}
+
+.xamt-lightbox__nav--next {
+  right: 1.5rem;
+}
+
+.xamt-lightbox__counter {
+  position: absolute;
+  bottom: 1.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgb(255 255 255 / 0.5);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Inline poll — vertical-lr Mongolian card; bar fill uses --poll-pct on inline axis */
+.xamt-poll {
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+  font-family: var(--xamt-font-mongol);
+  inline-size: min(16rem, calc(var(--xamt-vh) - 6rem));
+  max-inline-size: 100%;
+  block-size: auto;
+  margin-inline-start: 0.35rem;
+  padding: 0.75rem 0.65rem;
+  border: 1px solid var(--xamt-line);
+  border-radius: 0.85rem;
+  background: var(--xamt-bg-2);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--xamt-shade) 10%, transparent);
+}
+
+.xamt-poll__head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.45rem;
+  margin-block-end: 0.65rem;
+}
+
+.xamt-poll__icon {
+  flex: 0 0 auto;
+  color: var(--xamt-accent);
+}
+
+.xamt-poll__question {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 650;
+  line-height: 1.75;
+  color: var(--xamt-text);
+  max-inline-size: 100%;
+}
+
+.xamt-poll__details {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid var(--xamt-line);
+  border-radius: 0.55rem;
+  background: color-mix(in srgb, var(--xamt-accent) 12%, transparent);
+  color: var(--xamt-accent);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.xamt-poll__details:hover {
+  border-color: var(--xamt-accent);
+  background: color-mix(in srgb, var(--xamt-accent) 22%, transparent);
+  color: var(--xamt-text);
+}
+
+.xamt-poll__options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  align-items: flex-start;
+}
+
+.xamt-poll__option {
+  position: relative;
+  display: flex;
+  /* Box (text+bar) then percent below in vertical-lr. */
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 0.35rem;
+  inline-size: auto;
+  max-inline-size: 100%;
+}
+
+.xamt-poll__btn {
+  position: relative;
+  z-index: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  width: auto;
+  height: auto;
+  /* Wider option column so Mongolian text fits. */
+  block-size: 3.25rem;
+  inline-size: auto;
+  min-inline-size: 9rem;
+  max-inline-size: min(16rem, calc(var(--xamt-vh) - 6rem));
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--xamt-line-strong, var(--xamt-line));
+  border-radius: 0.55rem;
+  background: color-mix(in srgb, var(--xamt-bg) 70%, transparent);
+  color: var(--xamt-text);
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    border-color 0.18s ease,
+    background-color 0.18s ease;
+}
+
+.xamt-poll__btn:hover {
+  border-color: var(--xamt-accent);
+}
+
+.xamt-poll__option.is-selected .xamt-poll__btn {
+  border-color: var(--xamt-accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--xamt-accent) 40%, transparent);
+}
+
+.xamt-poll__option-text {
+  position: relative;
+  z-index: 1;
+  font-weight: 600;
+  font-size: 0.9rem;
+  line-height: 1.75;
+  color: var(--xamt-text);
+  max-inline-size: 100%;
+  overflow: visible;
+  white-space: normal;
+  text-align: start;
+}
+
+.xamt-poll__percent {
+  display: block;
+  flex: 0 0 auto;
+  margin-block-start: 0.15rem;
+  font-size: 0.8rem;
+  color: var(--xamt-muted);
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: sideways;
+  -webkit-text-orientation: sideways;
+  font-family: var(--xamt-font-ui);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.xamt-poll__bar {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  inset-block-end: 0;
+  z-index: 0;
+  border-radius: 0.45rem;
+  background: color-mix(in srgb, var(--xamt-accent) 35%, transparent);
+  inline-size: var(--poll-pct, 0%);
+  block-size: 100%;
+  transition: inline-size 0.45s ease-out;
+  pointer-events: none;
+}
+
+.xamt-poll__footer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.55rem;
+  margin-block-start: 0.65rem;
+  font-size: 0.72rem;
+  color: var(--xamt-muted);
+}
+
+.xamt-poll__total {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 0.35rem;
+}
+
+.xamt-poll__total .poll-total-count {
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: sideways;
+  -webkit-text-orientation: sideways;
+  font-family: var(--xamt-font-ui);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--xamt-text);
+}
