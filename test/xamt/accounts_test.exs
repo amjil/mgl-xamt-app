@@ -113,6 +113,79 @@ defmodule Xamt.AccountsTest do
     end
   end
 
+  describe "generate_user_api_token/1" do
+    setup do
+      %{user: user_fixture()}
+    end
+
+    test "issues a prefixed token and stores only the SHA-256 hash", %{user: user} do
+      raw = Accounts.generate_user_api_token(user)
+      assert String.starts_with?(raw, "xamt_cli_")
+
+      hash = UserToken.hash_api_token(raw)
+      assert user_token = Repo.get_by(UserToken, token: hash, context: "api_client")
+      assert user_token.user_id == user.id
+      refute Repo.get_by(UserToken, token: raw)
+    end
+  end
+
+  describe "get_user_by_api_token/1" do
+    setup do
+      user = user_fixture()
+      token = Accounts.generate_user_api_token(user)
+      %{user: user, token: token}
+    end
+
+    test "returns user and token hash", %{user: user, token: token} do
+      assert {api_user, token_hash} = Accounts.get_user_by_api_token(token)
+      assert api_user.id == user.id
+      assert token_hash == UserToken.hash_api_token(token)
+      assert api_user.authenticated_at != nil
+    end
+
+    test "rejects invalid or non-prefixed tokens" do
+      refute Accounts.get_user_by_api_token("oops")
+      refute Accounts.get_user_by_api_token("session_looking_token")
+      refute Accounts.get_user_by_api_token(nil)
+    end
+
+    test "rejects expired tokens", %{token: token} do
+      dt = ~N[2020-01-01 00:00:00]
+      {1, nil} = Repo.update_all(UserToken, set: [inserted_at: dt, authenticated_at: dt])
+      refute Accounts.get_user_by_api_token(token)
+    end
+  end
+
+  describe "revoke_user_api_token/1" do
+    test "deletes the hashed token and broadcasts session_revoked" do
+      user = user_fixture()
+      token = Accounts.generate_user_api_token(user)
+      hash = UserToken.hash_api_token(token)
+      topic = UserToken.api_session_topic(hash)
+
+      Phoenix.PubSub.subscribe(Xamt.PubSub, topic)
+      assert Accounts.revoke_user_api_token(token) == :ok
+      assert_receive :session_revoked
+      refute Accounts.get_user_by_api_token(token)
+    end
+  end
+
+  describe "revoke_all_user_sessions_with_tokens/1" do
+    test "revokes both session and api_client tokens" do
+      user = user_fixture()
+      session = Accounts.generate_user_session_token(user)
+      api = Accounts.generate_user_api_token(user)
+      hash = UserToken.hash_api_token(api)
+
+      Phoenix.PubSub.subscribe(Xamt.PubSub, UserToken.api_session_topic(hash))
+
+      assert {:ok, 2, [^session]} = Accounts.revoke_all_user_sessions_with_tokens(user)
+      assert_receive :session_revoked
+      refute Accounts.get_user_by_session_token(session)
+      refute Accounts.get_user_by_api_token(api)
+    end
+  end
+
   describe "search_users_as_admin/2" do
     test "admins can list and filter users by username or display name" do
       admin = admin_fixture()

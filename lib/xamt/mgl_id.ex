@@ -42,6 +42,24 @@ defmodule Xamt.MglId do
   end
 
   @doc """
+  Allowed redirect URIs for SPA and native mobile/desktop OIDC logins.
+  Configure via `:client_redirect_uris` in config/runtime.exs (e.g.
+  `["https://xamt.amjil.net/auth/callback", "http://localhost:5173/auth/callback", "xamt://auth/callback"]`).
+  """
+  def allowed_client_redirect_uris do
+    case Keyword.get(config(), :client_redirect_uris) do
+      list when is_list(list) and list != [] -> list
+      _ -> [redirect_uri()]
+    end
+  end
+
+  def valid_client_redirect_uri?(uri) when is_binary(uri) do
+    uri in allowed_client_redirect_uris()
+  end
+
+  def valid_client_redirect_uri?(_), do: false
+
+  @doc """
   Product-side receiver for Mgl ID → Xamt account-link initiations.
   """
   def account_link_path, do: "/account/link"

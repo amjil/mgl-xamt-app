@@ -18,6 +18,11 @@ defmodule XamtWeb.Router do
     plug :accepts, ["json"]
   end
 
+  pipeline :client_api do
+    plug :accepts, ["json"]
+    plug XamtWeb.Plugs.ApiAuth
+  end
+
   # Session-cookie JSON API for the Service Worker. Background Sync cannot use
   # the LiveView WebSocket, so queued messages are POSTed here with the same
   # browser session + CSRF token that LiveView already uses.
@@ -51,6 +56,97 @@ defmodule XamtWeb.Router do
     post "/interactions", BotApiController, :create_interaction
     post "/interactions/respond", BotApiController, :respond_interaction
     post "/interactions/:interaction_id/respond", BotApiController, :respond_interaction
+  end
+
+  # Public client auth + WebSocket upgrade (auth happens in first WS frame)
+  scope "/api/v1", XamtWeb.Api.V1 do
+    pipe_through :api
+
+    post "/auth/mgl/url", AuthController, :mgl_url
+    post "/auth/mgl/callback", AuthController, :mgl_callback
+  end
+
+  scope "/api/v1", XamtWeb.Api.V1 do
+    get "/ws", WsController, :upgrade
+  end
+
+  # Authenticated client API (Vue 3 SPA + future native mobile/desktop apps)
+  scope "/api/v1", XamtWeb.Api.V1 do
+    pipe_through :client_api
+
+    get "/me", AuthController, :me
+    patch "/me/profile", AuthController, :update_profile
+    delete "/auth/session", AuthController, :logout
+    delete "/auth/sessions", AuthController, :logout_all
+
+    get "/servers", ServerController, :index
+    get "/servers/discover", ServerController, :discover
+    post "/servers", ServerController, :create
+    patch "/servers/:server_id", ServerController, :update
+    post "/servers/:server_id/join", ServerController, :join
+    get "/servers/:server_id/members", ServerController, :members
+    get "/invites/:code", ServerController, :show_invite
+    post "/invites/:code/redeem", ServerController, :redeem_invite
+
+    get "/users/:username", UserController, :show
+
+    get "/admin/users", AdminUserController, :index
+    get "/admin/users/:id", AdminUserController, :show
+    patch "/admin/users/:id", AdminUserController, :update
+
+    get "/servers/:server_id/channels", ChannelController, :index
+    post "/servers/:server_id/channels", ChannelController, :create
+    patch "/channels/:channel_id", ChannelController, :update
+    delete "/channels/:channel_id", ChannelController, :delete
+    post "/channels/:channel_id/move", ChannelController, :move
+
+    get "/channels/:channel_id/messages", MessageController, :index
+    post "/channels/:channel_id/messages", MessageController, :create
+    patch "/messages/:message_id", MessageController, :update
+    delete "/messages/:message_id", MessageController, :delete
+    post "/messages/:message_id/reactions", MessageController, :toggle_reaction
+    post "/messages/:message_id/pin", MessageController, :toggle_pin
+    post "/messages/:message_id/bookmark", MessageController, :toggle_bookmark
+    post "/messages/:message_id/bot-actions/:action_key", MessageController, :trigger_bot_action
+
+    # Media uploads
+    post "/uploads", UploadController, :create
+
+    # Polls
+    post "/channels/:channel_id/polls", PollController, :create
+    post "/polls/:poll_id/vote", PollController, :vote
+    get "/polls/:poll_id/details", PollController, :details
+
+    # Search, bookmarks, pinned
+    get "/search/messages", DiscoveryController, :search_messages
+    get "/bookmarks", DiscoveryController, :bookmarks
+    get "/channels/:channel_id/pinned", DiscoveryController, :pinned
+
+    # Invites & member moderation
+    get "/servers/:server_id/invites", ModerationController, :list_invites
+    post "/servers/:server_id/invites", ModerationController, :create_invite
+    delete "/servers/:server_id/invites/:invite_id", ModerationController, :delete_invite
+    patch "/servers/:server_id/members/:user_id/role", ModerationController, :change_member_role
+    delete "/servers/:server_id/members/:user_id", ModerationController, :kick_member
+
+    # Bot manager
+    get "/servers/:server_id/bots", BotManagerController, :index
+    post "/servers/:server_id/bots", BotManagerController, :create
+    patch "/servers/:server_id/bots/:installation_id", BotManagerController, :update
+
+    post "/servers/:server_id/bots/:installation_id/rotate-token",
+         BotManagerController,
+         :rotate_token
+
+    delete "/servers/:server_id/bots/:installation_id", BotManagerController, :delete
+
+    get "/servers/:server_id/bots/:installation_id/deliveries",
+        BotManagerController,
+        :deliveries
+
+    post "/servers/:server_id/bots/deliveries/:event_id/retry",
+         BotManagerController,
+         :retry_delivery
   end
 
   scope "/", XamtWeb do

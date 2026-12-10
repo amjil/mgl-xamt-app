@@ -6,6 +6,8 @@ defmodule Xamt.Accounts.UserToken do
   @rand_size 32
 
   @session_validity_in_days 14
+  @api_token_validity_in_days 30
+  @api_token_prefix "xamt_cli_"
 
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id
@@ -60,6 +62,51 @@ defmodule Xamt.Accounts.UserToken do
         select: {%{user | authenticated_at: token.authenticated_at}, token.inserted_at}
 
     {:ok, query}
+  end
+
+  @doc """
+  Builds a client API token (`xamt_cli_...`). Only the SHA-256 hash is stored.
+  """
+  def build_api_token(user) do
+    raw_token =
+      @api_token_prefix <> Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
+
+    token_hash = hash_api_token(raw_token)
+    dt = user.authenticated_at || DateTime.utc_now(:second)
+
+    {raw_token,
+     %UserToken{
+       token: token_hash,
+       context: "api_client",
+       user_id: user.id,
+       authenticated_at: dt
+     }}
+  end
+
+  def verify_api_token_query(raw_token) when is_binary(raw_token) do
+    if String.starts_with?(raw_token, @api_token_prefix) do
+      token_hash = hash_api_token(raw_token)
+
+      query =
+        from token in by_token_and_context_query(token_hash, "api_client"),
+          join: user in assoc(token, :user),
+          where: token.inserted_at > ago(@api_token_validity_in_days, "day"),
+          select: {%{user | authenticated_at: token.authenticated_at}, token.token}
+
+      {:ok, query}
+    else
+      :error
+    end
+  end
+
+  def verify_api_token_query(_), do: :error
+
+  def hash_api_token(raw_token) when is_binary(raw_token) do
+    :crypto.hash(:sha256, raw_token)
+  end
+
+  def api_session_topic(token_hash) when is_binary(token_hash) do
+    "api_sessions:" <> Base.encode16(token_hash, case: :lower)
   end
 
   defp by_token_and_context_query(token, context) do

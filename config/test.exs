@@ -55,6 +55,12 @@ config :xamt, Xamt.MglId,
   client_secret: "xamt-test-secret",
   redirect_uri: "http://localhost:4002/auth/mgl/callback",
   link_redirect_uri: "http://localhost:4002/settings/account/identities/mgl/callback",
+  client_redirect_uris: [
+    "http://100.64.0.8:5173/auth/callback",
+    "http://localhost:5173/auth/callback",
+    "http://localhost:4002/auth/mgl/callback",
+    "xamt://auth/callback"
+  ],
   scopes: "openid profile email",
   transaction_ttl_seconds: 600,
   req_options: [plug: {Req.Test, Xamt.MglId}]

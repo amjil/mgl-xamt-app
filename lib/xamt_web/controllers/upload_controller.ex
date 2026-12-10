@@ -34,10 +34,50 @@ defmodule XamtWeb.UploadController do
 
   defp current_user(conn) do
     case conn.assigns[:current_scope] do
-      %{user: user} -> user
+      %{user: %{} = user} ->
+        user
+
+      _ ->
+        user_from_bearer(conn) || user_from_signed_query(conn)
+    end
+  end
+
+  defp user_from_bearer(conn) do
+    with ["Bearer " <> raw_token] <- get_req_header(conn, "authorization"),
+         {user, _hash} <- Xamt.Accounts.get_user_by_api_token(String.trim(raw_token)) do
+      user
+    else
       _ -> nil
     end
   end
+
+  # Verifies ?uid=<user_id>&exp=<unix>&sig=<hex_hmac_sha256> for browser <img>/<audio> tags.
+  defp user_from_signed_query(%Plug.Conn{
+         params: %{"filename" => filename, "uid" => uid, "exp" => exp, "sig" => sig}
+       }) do
+    with {exp_unix, ""} <- Integer.parse(to_string(exp)),
+         true <- exp_unix >= System.system_time(:second),
+         true <- valid_media_signature?(filename, uid, to_string(exp), sig),
+         {:ok, uuid} <- Ecto.UUID.cast(uid) do
+      Xamt.Repo.get(Xamt.Accounts.User, uuid)
+    else
+      _ -> nil
+    end
+  end
+
+  defp user_from_signed_query(_), do: nil
+
+  defp valid_media_signature?(filename, uid, exp, sig) when is_binary(sig) do
+    secret = XamtWeb.Endpoint.config(:secret_key_base)
+
+    expected =
+      :crypto.mac(:hmac, :sha256, secret, "upload:#{filename}:#{uid}:#{exp}")
+      |> Base.encode16(case: :lower)
+
+    byte_size(expected) == byte_size(sig) and Plug.Crypto.secure_compare(expected, sig)
+  end
+
+  defp valid_media_signature?(_, _, _, _), do: false
 
   defp content_type(filename) do
     case filename |> Path.extname() |> String.downcase() do

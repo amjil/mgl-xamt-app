@@ -1178,28 +1178,9 @@ defmodule XamtWeb.ServerLive do
     {:noreply, socket}
   end
 
-  def handle_info({:channels_changed}, socket) do
-    previous_ids = MapSet.new(Enum.map(socket.assigns.channels, & &1.id))
-    socket = refresh_channels(socket) |> sync_channel_subscriptions(previous_ids)
+  def handle_info({:channels_changed}, socket), do: handle_channels_changed(socket)
 
-    active = socket.assigns.active_channel
-    still_exists? = active && Enum.any?(socket.assigns.channels, &(&1.id == active.id))
-
-    socket =
-      if active && not still_exists? do
-        case List.first(socket.assigns.channels) do
-          nil ->
-            socket
-
-          next ->
-            push_navigate(socket, to: channel_path(socket, next))
-        end
-      else
-        socket
-      end
-
-    {:noreply, socket}
-  end
+  def handle_info({:channels_changed, _server_id}, socket), do: handle_channels_changed(socket)
 
   def handle_info({:new_message, message}, socket) do
     if not socket.assigns.can_view_channel? do
@@ -1757,6 +1738,29 @@ defmodule XamtWeb.ServerLive do
 
   defp maybe_push_composer_reset(socket, _params) do
     push_event(socket, "composer:clear", %{})
+  end
+
+  defp handle_channels_changed(socket) do
+    previous_ids = MapSet.new(Enum.map(socket.assigns.channels, & &1.id))
+    socket = refresh_channels(socket) |> sync_channel_subscriptions(previous_ids)
+
+    active = socket.assigns.active_channel
+    still_exists? = active && Enum.any?(socket.assigns.channels, &(&1.id == active.id))
+
+    socket =
+      if active && not still_exists? do
+        case List.first(socket.assigns.channels) do
+          nil ->
+            socket
+
+          next ->
+            push_navigate(socket, to: channel_path(socket, next))
+        end
+      else
+        socket
+      end
+
+    {:noreply, socket}
   end
 
   defp refresh_channels(socket) do

@@ -64,7 +64,7 @@ defmodule Xamt.Channels do
         with {:ok, channel} <- Repo.delete(channel) do
           LastMessageCache.delete(channel.id)
           ChannelListCache.invalidate(channel.server_id)
-          Servers.broadcast_server(channel.server_id, {:channels_changed})
+          Servers.broadcast_server(channel.server_id, {:channels_changed, channel.server_id})
           {:ok, channel}
         end
     end
@@ -378,14 +378,14 @@ defmodule Xamt.Channels do
 
   defp tap_invalidate_channels({:ok, %Channel{} = channel}, server_id) do
     ChannelListCache.invalidate(server_id)
-    Servers.broadcast_server(server_id, {:channels_changed})
+    Servers.broadcast_server(server_id, {:channels_changed, server_id})
     {:ok, channel}
   end
 
   defp tap_invalidate_channels(other, _server_id), do: other
 
   defp tap_broadcast_channels({:ok, result}, server_id) do
-    Servers.broadcast_server(server_id, {:channels_changed})
+    Servers.broadcast_server(server_id, {:channels_changed, server_id})
     {:ok, result}
   end
 

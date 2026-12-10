@@ -131,176 +131,170 @@ function networkOnly(request) {
   return pending.catch(async () => (await caches.match("/offline.html")) || Response.error());
 }
 
-// 4. Background Sync: replay IndexedDB-queued messages over HTTP.
-// The worker cannot reuse the LiveView WebSocket; keep DB constants in sync
-// with assets/js/utils/offline-store.js.
-const OFFLINE_DB = "XamtOfflineDB";
-const OFFLINE_STORE = "pending_messages";
-const OFFLINE_DB_VERSION = 3;
+// 4. Background Sync: replay IndexedDB-queued messages over Bearer HTTP.
+// Keep DB constants in sync with frontend/src/utils/offline-store.ts.
+const DB_NAME = "XamtOfflineDB";
+const DB_VERSION = 4;
+const PENDING_STORE = "pending_messages";
+const META_STORE = "meta";
+const AUTH_TOKEN_KEY = "auth_token";
 const SYNC_TAG = "sync-messages";
-const CLAIM_LEASE_MS = 60000;
+const CLAIM_LEASE_MS = 60_000;
 
-self.addEventListener("sync", (event) => {
-  if (event.tag === SYNC_TAG) {
-    event.waitUntil(flushOfflineMessages());
-  }
-});
-
-async function flushOfflineMessages() {
-  let sent = 0;
-
-  for (;;) {
-    const msg = await claimNextPendingMessage();
-    if (!msg) {
-      if (sent > 0) {
-        await notifyClients({ type: "xamt:flush-offline", sent: sent });
-      }
-      return sent;
-    }
-
-    try {
-      const response = await fetch("/api/messages/sync", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-          "x-csrf-token": msg.csrf_token || ""
-        },
-        body: JSON.stringify({
-          channel_id: msg.channel_id,
-          content_html: (msg.payload && msg.payload.content_html) || msg.content_html,
-          content_json: (msg.payload && msg.payload.content_json) || msg.content_json,
-          content_type:
-            (msg.payload && msg.payload.content_type) || msg.content_type || "rich_text",
-          reply_to_id: (msg.payload && msg.payload.reply_to_id) || msg.reply_to_id || null
-        })
-      });
-
-      if (response.ok) {
-        await removePendingMessage(msg.id);
-        sent += 1;
-        await notifyClients({
-          type: "xamt:offline-sent",
-          id: msg.id,
-          channel_id: msg.channel_id
-        });
-        continue;
-      }
-
-      if (shouldRetrySyncStatus(response.status)) {
-        await releasePendingMessage(msg);
-        throw new Error("Sync failed, will retry later: " + response.status);
-      }
-
-      // 4xx (other than 401/403/429): drop — retrying will not help.
-      // Tell the page it was rejected so the draft can be restored.
-      await removePendingMessage(msg.id);
-      await notifyClients({
-        type: "xamt:offline-rejected",
-        id: msg.id,
-        channel_id: msg.channel_id,
-        content_html: (msg.payload && msg.payload.content_html) || msg.content_html || ""
-      });
-    } catch (err) {
-      if (String(err.message || "").includes("will retry later")) throw err;
-      await releasePendingMessage(msg);
-      console.error("Sync failed, will retry later:", err);
-      throw err;
-    }
-  }
-}
-
-function shouldRetrySyncStatus(status) {
-  return status === 401 || status === 403 || status === 408 || status === 429 || status >= 500;
-}
-
-function openOfflineDB() {
+function openDb() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(OFFLINE_DB, OFFLINE_DB_VERSION);
-
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = (e) => {
       const db = e.target.result;
-      if (!db.objectStoreNames.contains(OFFLINE_STORE)) {
-        db.createObjectStore(OFFLINE_STORE, { keyPath: "id" });
+      if (!db.objectStoreNames.contains(PENDING_STORE)) {
+        db.createObjectStore(PENDING_STORE, { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains(META_STORE)) {
+        db.createObjectStore(META_STORE, { keyPath: "key" });
       }
     };
+    req.onsuccess = (e) => resolve(e.target.result);
+    req.onerror = (e) => reject(e.target.error);
+  });
+}
 
-    req.onsuccess = () => resolve(req.result);
+async function readAuthToken(db) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(META_STORE, "readonly");
+    const req = tx.objectStore(META_STORE).get(AUTH_TOKEN_KEY);
+    req.onsuccess = () => resolve(req.result?.value || null);
     req.onerror = () => reject(req.error);
   });
 }
 
-async function claimNextPendingMessage() {
-  const db = await openOfflineDB();
+async function claimNext(db) {
   const now = Date.now();
-
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(OFFLINE_STORE, "readwrite");
-    const store = tx.objectStore(OFFLINE_STORE);
-    const req = store.openCursor();
+    const tx = db.transaction(PENDING_STORE, "readwrite");
+    const req = tx.objectStore(PENDING_STORE).openCursor();
     let claimed = null;
 
     req.onsuccess = (e) => {
       const cursor = e.target.result;
       if (!cursor) return;
-
       const value = cursor.value;
       const claimedAt = value.claimed_at || 0;
       if (value.status === "sending" && now - claimedAt < CLAIM_LEASE_MS) {
         cursor.continue();
         return;
       }
-
-      claimed = Object.assign({}, value, { status: "sending", claimed_at: now });
+      claimed = { ...value, status: "sending", claimed_at: now };
       cursor.update(claimed);
     };
 
     req.onerror = () => reject(req.error);
     tx.oncomplete = () => resolve(claimed);
     tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error || new Error("claim transaction aborted"));
   });
 }
 
-async function removePendingMessage(id) {
-  if (!id) return;
-  const db = await openOfflineDB();
+async function removeRecord(db, id) {
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(OFFLINE_STORE, "readwrite");
-    tx.objectStore(OFFLINE_STORE).delete(id);
+    const tx = db.transaction(PENDING_STORE, "readwrite");
+    tx.objectStore(PENDING_STORE).delete(id);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
 }
 
-async function releasePendingMessage(msg) {
-  if (!msg || !msg.id) return;
-  const db = await openOfflineDB();
-  const record = {
-    id: msg.id,
-    channel_id: msg.channel_id,
-    event: msg.event || "send_message",
-    payload: msg.payload || {},
-    csrf_token: msg.csrf_token || "",
-    timestamp: msg.timestamp || Date.now()
+async function releaseRecord(db, record) {
+  const reset = {
+    id: record.id,
+    user_id: record.user_id,
+    channel_id: record.channel_id,
+    payload: record.payload,
+    timestamp: record.timestamp,
+    status: "queued"
   };
-
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(OFFLINE_STORE, "readwrite");
-    tx.objectStore(OFFLINE_STORE).put(record);
+    const tx = db.transaction(PENDING_STORE, "readwrite");
+    tx.objectStore(PENDING_STORE).put(reset);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
 }
 
-async function notifyClients(data) {
-  const windows = await self.clients.matchAll({
-    type: "window",
-    includeUncontrolled: true
-  });
-  windows.forEach((client) => client.postMessage(data));
+async function notifyClients(message) {
+  const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  for (const client of list) {
+    client.postMessage(message);
+  }
 }
+
+async function flushQueueInWorker() {
+  const db = await openDb();
+  const token = await readAuthToken(db);
+
+  if (!token) {
+    await notifyClients({ type: "xamt:offline-unauthorized" });
+    return;
+  }
+
+  for (;;) {
+    const msg = await claimNext(db);
+    if (!msg) return;
+
+    try {
+      const payload = msg.payload || {};
+      const resp = await fetch(`/api/v1/channels/${encodeURIComponent(msg.channel_id)}/messages`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          Authorization: `Bearer ${token}`,
+          "X-Idempotency-Key": msg.id
+        },
+        body: JSON.stringify({
+          content_html: payload.content_html || "",
+          content_json: payload.content_json,
+          content_type: payload.content_type || "rich_text",
+          reply_to_id: payload.reply_to_id || null
+        })
+      });
+
+      if (resp.ok) {
+        await removeRecord(db, msg.id);
+        await notifyClients({ type: "xamt:offline-sent", id: msg.id, channel_id: msg.channel_id });
+        continue;
+      }
+
+      if (resp.status === 401) {
+        await releaseRecord(db, msg);
+        await notifyClients({ type: "xamt:offline-unauthorized" });
+        // Resolve without throwing so the browser does not loop 401s while logged out
+        return;
+      }
+
+      if (resp.status === 408 || resp.status === 429 || resp.status >= 500) {
+        await releaseRecord(db, msg);
+        // Throw so the browser Background Sync manager schedules a retry
+        throw new Error(`Retryable sync error: HTTP ${resp.status}`);
+      }
+
+      await removeRecord(db, msg.id);
+      await notifyClients({
+        type: "xamt:offline-rejected",
+        id: msg.id,
+        channel_id: msg.channel_id,
+        content_html: payload.content_html || ""
+      });
+    } catch (err) {
+      await releaseRecord(db, msg);
+      throw err;
+    }
+  }
+}
+
+self.addEventListener("sync", (event) => {
+  if (event.tag === SYNC_TAG) {
+    event.waitUntil(flushQueueInWorker());
+  }
+});
 
 // 5. Web Push: show a system notification and open the target URL on click.
 self.addEventListener("push", (event) => {

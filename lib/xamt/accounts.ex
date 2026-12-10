@@ -242,19 +242,75 @@ defmodule Xamt.Accounts do
   end
 
   @doc """
-  Revokes every session token for the user and returns the deleted raw tokens
-  so callers can broadcast LiveView disconnects.
+  Issues a client Bearer token for Vue SPA and native mobile/desktop apps.
+  """
+  def generate_user_api_token(%User{} = user) do
+    {raw_token, user_token} = UserToken.build_api_token(user)
+    Repo.insert!(user_token)
+    raw_token
+  end
+
+  @doc """
+  Verifies a client Bearer token and returns `{user, token_hash}` or `nil`.
+  """
+  def get_user_by_api_token(raw_token) when is_binary(raw_token) do
+    case UserToken.verify_api_token_query(raw_token) do
+      {:ok, query} -> Repo.one(query)
+      :error -> nil
+    end
+  end
+
+  def get_user_by_api_token(_), do: nil
+
+  @doc """
+  Revokes a single client API token and notifies any active WebSocket using it.
+  """
+  def revoke_user_api_token(raw_token) when is_binary(raw_token) do
+    token_hash = UserToken.hash_api_token(raw_token)
+
+    Repo.delete_all(
+      from(t in UserToken, where: t.token == ^token_hash and t.context == "api_client")
+    )
+
+    Phoenix.PubSub.broadcast(
+      Xamt.PubSub,
+      UserToken.api_session_topic(token_hash),
+      :session_revoked
+    )
+
+    :ok
+  end
+
+  @doc """
+  Revokes every session and API client token for the user and returns the deleted
+  raw session tokens so callers can broadcast LiveView disconnects. API tokens
+  are revoked via PubSub on their `api_sessions:` topics.
   """
   def revoke_all_user_sessions_with_tokens(%User{} = user) do
-    {count, tokens} =
+    {count, rows} =
       Repo.delete_all(
         from(t in UserToken,
-          where: t.user_id == ^user.id and t.context == "session",
-          select: t.token
+          where: t.user_id == ^user.id and t.context in ["session", "api_client"],
+          select: {t.token, t.context}
         )
       )
 
-    {:ok, count, tokens}
+    {session_tokens, api_hashes} =
+      Enum.reduce(rows, {[], []}, fn
+        {token, "session"}, {sessions, apis} -> {[token | sessions], apis}
+        {hash, "api_client"}, {sessions, apis} -> {sessions, [hash | apis]}
+        _, acc -> acc
+      end)
+
+    Enum.each(api_hashes, fn token_hash ->
+      Phoenix.PubSub.broadcast(
+        Xamt.PubSub,
+        UserToken.api_session_topic(token_hash),
+        :session_revoked
+      )
+    end)
+
+    {:ok, count, Enum.reverse(session_tokens)}
   end
 
   @doc """

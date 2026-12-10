@@ -52,6 +52,14 @@ config :xamt, XamtWeb.Endpoint,
 # Enable dev routes for dashboard and mailbox
 config :xamt, dev_routes: true
 
+# SPA / native OIDC callback allow-list (prefer Tailscale host 100.64.0.8, not 127.0.0.1).
+config :xamt, Xamt.MglId,
+  client_redirect_uris: [
+    "http://100.64.0.8:5173/auth/callback",
+    "http://localhost:5173/auth/callback",
+    "xamt://auth/callback"
+  ]
+
 # Allow webhook delivery to loopback / private IPs so a local xamt-bot
 # (e.g. http://127.0.0.1:4001/webhooks/xamt/:id) can receive events.
 config :xamt, Xamt.Bots.DeliveryWorker, allow_private_hosts: true
@@ -67,7 +75,7 @@ config :xamt, Xamt.Bots.DeliveryWorker, allow_private_hosts: true
 # Candidate backend for mgl-web-ime. Empty is same-origin (`baseUrl: ""`,
 # so `/api/next_word/` hits the page host). Set XAMT_IME_BASE_URL to a
 # full URL for a direct backend, or "local" for the bundled dictionary.
-config :xamt, :ime_base_url, System.get_env("XAMT_IME_BASE_URL", "100.64.0.6:3003")
+config :xamt, :ime_base_url, System.get_env("XAMT_IME_BASE_URL", "100.64.0.8:3003")
 
 # Do not include metadata nor timestamps in development logs
 config :logger, :default_formatter, format: "[$level] $message\n"

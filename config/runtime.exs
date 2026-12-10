@@ -56,6 +56,28 @@ if System.get_env("MGL_ID_ENABLED") || System.get_env("MGL_ID_CLIENT_ID") do
   default_issuer =
     if config_env() == :prod, do: "https://id.amjil.net", else: "http://100.64.0.8:4004"
 
+  default_client_redirect_uris = [
+    "http://100.64.0.8:5173/auth/callback",
+    "http://localhost:5173/auth/callback",
+    "xamt://auth/callback"
+  ]
+
+  client_redirect_uris =
+    case System.get_env("MGL_ID_CLIENT_REDIRECT_URIS") do
+      nil ->
+        default_client_redirect_uris
+
+      raw ->
+        raw
+        |> String.split(",", trim: true)
+        |> Enum.map(&String.trim/1)
+        |> Enum.reject(&(&1 == ""))
+        |> then(fn
+          [] -> default_client_redirect_uris
+          list -> list
+        end)
+    end
+
   mgl_opts =
     [
       enabled: mgl_enabled?,
@@ -72,6 +94,7 @@ if System.get_env("MGL_ID_ENABLED") || System.get_env("MGL_ID_CLIENT_ID") do
           "MGL_ID_LINK_REDIRECT_URI",
           "http://100.64.0.8:4002/settings/account/identities/mgl/callback"
         ),
+      client_redirect_uris: client_redirect_uris,
       scopes: System.get_env("MGL_ID_SCOPES", "openid profile email")
     ]
     |> Enum.reject(fn {_k, v} -> is_nil(v) end)

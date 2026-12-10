@@ -3,7 +3,7 @@ defmodule XamtWeb.MglAuthController do
 
   alias Xamt.Accounts
   alias Xamt.MglId
-  alias Xamt.MglId.{Auth, Client, Transactions}
+  alias Xamt.MglId.{Auth, Cache, Client, Transactions}
   alias XamtWeb.UserAuth
 
   def start(conn, _params) do
@@ -38,9 +38,15 @@ defmodule XamtWeb.MglAuthController do
         |> redirect(to: ~p"/login")
 
       error = params["error"] ->
-        conn
-        |> put_flash(:error, oauth_error_message(error, params["error_description"]))
-        |> redirect(to: ~p"/login")
+        case spa_error_redirect(params["state"], error, params["error_description"]) do
+          {:external, url} ->
+            redirect(conn, external: url)
+
+          :none ->
+            conn
+            |> put_flash(:error, oauth_error_message(error, params["error_description"]))
+            |> redirect(to: ~p"/login")
+        end
 
       is_binary(params["code"]) and is_binary(params["state"]) ->
         finish_login(conn, params["code"], params["state"])
@@ -254,37 +260,106 @@ defmodule XamtWeb.MglAuthController do
   end
 
   defp finish_login(conn, code, state) do
-    {conn, result} = Transactions.take(conn, state)
+    {conn, session_result} = Transactions.take(conn, state)
 
-    case result do
-      {:ok, %{"purpose" => "login"} = txn} ->
-        case Auth.complete_login(code, txn) do
-          {:ok, user} ->
-            conn
-            |> put_flash(:info, gettext("Welcome back!"))
-            |> UserAuth.log_in_user(user, %{"remember_me" => "true"})
+    case {session_result, Cache.take({:oidc_txn, state})} do
+      {{:ok, %{"purpose" => "login"} = txn}, _} ->
+        complete_browser_login(conn, code, txn)
 
-          {:error, _reason} ->
-            conn
-            |> put_flash(:error, gettext("Could not complete Mgl ID login."))
-            |> redirect(to: ~p"/login")
-        end
+      {{:error, _}, {:ok, %{"purpose" => "login", "spa_redirect_uri" => spa_uri} = txn}}
+      when is_binary(spa_uri) and spa_uri != "" ->
+        complete_spa_login(conn, code, txn, spa_uri)
 
-      {:ok, _other} ->
+      {{:error, _}, {:ok, %{"purpose" => "login"} = txn}} ->
+        # API txn without SPA return — treat as browser session fallback
+        complete_browser_login(conn, code, txn)
+
+      {{:ok, _other}, _} ->
         conn
         |> put_flash(:error, gettext("Invalid Mgl ID login transaction."))
         |> redirect(to: ~p"/login")
 
-      {:error, :expired} ->
+      {{:error, :expired}, _} ->
         conn
         |> put_flash(:error, gettext("Mgl ID login expired. Please try again."))
         |> redirect(to: ~p"/login")
 
-      {:error, _} ->
+      {{:error, _}, :expired} ->
+        conn
+        |> put_flash(:error, gettext("Mgl ID login expired. Please try again."))
+        |> redirect(to: ~p"/login")
+
+      {{:error, _}, _} ->
         conn
         |> put_flash(:error, gettext("Invalid Mgl ID login state."))
         |> redirect(to: ~p"/login")
     end
+  end
+
+  defp complete_browser_login(conn, code, txn) do
+    case Auth.complete_login(code, txn) do
+      {:ok, user} ->
+        conn
+        |> put_flash(:info, gettext("Welcome back!"))
+        |> UserAuth.log_in_user(user, %{"remember_me" => "true"})
+
+      {:error, _reason} ->
+        conn
+        |> put_flash(:error, gettext("Could not complete Mgl ID login."))
+        |> redirect(to: ~p"/login")
+    end
+  end
+
+  defp complete_spa_login(conn, code, txn, spa_uri) do
+    if MglId.valid_client_redirect_uri?(spa_uri) do
+      case Auth.complete_login(code, txn) do
+        {:ok, user} ->
+          token = Accounts.generate_user_api_token(user)
+          redirect(conn, external: append_query(spa_uri, %{"token" => token}))
+
+        {:error, _reason} ->
+          redirect(
+            conn,
+            external: append_query(spa_uri, %{"error" => "mgl_login_failed"})
+          )
+      end
+    else
+      conn
+      |> put_flash(:error, gettext("Invalid Mgl ID login transaction."))
+      |> redirect(to: ~p"/login")
+    end
+  end
+
+  defp spa_error_redirect(state, error, description) when is_binary(state) and state != "" do
+    case Cache.take({:oidc_txn, state}) do
+      {:ok, %{"spa_redirect_uri" => spa_uri}} when is_binary(spa_uri) and spa_uri != "" ->
+        if MglId.valid_client_redirect_uri?(spa_uri) do
+          params = %{"error" => to_string(error)}
+
+          params =
+            if is_binary(description) and description != "" do
+              Map.put(params, "error_description", description)
+            else
+              params
+            end
+
+          {:external, append_query(spa_uri, params)}
+        else
+          :none
+        end
+
+      _ ->
+        :none
+    end
+  end
+
+  defp spa_error_redirect(_, _, _), do: :none
+
+  defp append_query(uri, params) when is_map(params) do
+    base = URI.parse(uri)
+    existing = URI.decode_query(base.query || "")
+    merged = Map.merge(existing, params)
+    URI.to_string(%{base | query: URI.encode_query(merged)})
   end
 
   defp finish_link(conn, user, code, state) do

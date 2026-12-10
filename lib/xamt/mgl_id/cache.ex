@@ -20,6 +20,10 @@ defmodule Xamt.MglId.Cache do
     GenServer.call(@name, {:delete, key})
   end
 
+  def take(key) do
+    GenServer.call(@name, {:take, key})
+  end
+
   def clear do
     GenServer.call(@name, :clear)
   end
@@ -52,6 +56,21 @@ defmodule Xamt.MglId.Cache do
 
   def handle_call({:delete, key}, _from, state) do
     {:reply, :ok, Map.delete(state, key)}
+  end
+
+  def handle_call({:take, key}, _from, state) do
+    now = System.monotonic_time(:millisecond)
+
+    case Map.pop(state, key) do
+      {{value, expires_at}, next_state} when expires_at > now ->
+        {:reply, {:ok, value}, next_state}
+
+      {{_value, _expired}, next_state} ->
+        {:reply, :expired, next_state}
+
+      {nil, next_state} ->
+        {:reply, :miss, next_state}
+    end
   end
 
   def handle_call(:clear, _from, _state) do
