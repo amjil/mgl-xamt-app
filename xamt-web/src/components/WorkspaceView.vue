@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { useXamtWorkspace } from '../composables/useXamtWorkspace';
 import type { ChannelIntegration, ReplyRef, ServerMember, UserProfile, XamtChannel } from '../api/xamt';
+import { copyText } from '../utils/clipboard';
 import ServerRail from './ServerRail.vue';
 import ChannelRail from './ChannelRail.vue';
 import MessageTimeline from './MessageTimeline.vue';
@@ -44,7 +45,7 @@ const modalBusy = ref(false);
 const toast = ref<{ text: string; kind: 'error' | 'info' } | null>(null);
 const inviteBanner = ref<{ code: string; url: string } | null>(null);
 const integrations = ref<ChannelIntegration[]>([]);
-const previewImgUrl = ref('');
+const lightbox = ref<{ urls: string[]; index: number } | null>(null);
 
 let toastTimer = 0;
 
@@ -61,16 +62,20 @@ function showError(err: unknown): void {
 }
 
 function onGlobalKeydown(e: KeyboardEvent): void {
-  if (e.key !== 'Escape') return;
-  if (previewImgUrl.value) {
-    previewImgUrl.value = '';
-  } else if (modalMode.value) {
-    modalMode.value = '';
-  } else if (drawerOpen.value) {
-    drawerOpen.value = false;
-  } else if (replyTarget.value) {
-    replyTarget.value = null;
+  if (lightbox.value) {
+    if (e.key === 'Escape') {
+      lightbox.value = null;
+    } else if (e.key === 'ArrowLeft' && lightbox.value.index > 0) {
+      lightbox.value.index -= 1;
+    } else if (e.key === 'ArrowRight' && lightbox.value.index < lightbox.value.urls.length - 1) {
+      lightbox.value.index += 1;
+    }
+    return;
   }
+  if (e.key !== 'Escape') return;
+  if (modalMode.value) modalMode.value = '';
+  else if (drawerOpen.value) drawerOpen.value = false;
+  else if (replyTarget.value) replyTarget.value = null;
 }
 
 onMounted(async () => {
@@ -170,7 +175,7 @@ async function handleCreateInvite(): Promise<void> {
     const inv = await ws.api.createInvite(ws.activeServerId.value);
     const shareUrl = `${window.location.origin}/?invite=${encodeURIComponent(inv.code)}`;
     inviteBanner.value = { code: inv.code, url: shareUrl };
-    await navigator.clipboard?.writeText(shareUrl).catch(() => {});
+    await copyText(shareUrl);
     showToast('Copied invite link');
   } catch (err) {
     showError(err);
@@ -178,8 +183,12 @@ async function handleCreateInvite(): Promise<void> {
 }
 
 async function copyInvite(text: string): Promise<void> {
-  await navigator.clipboard?.writeText(text).catch(() => {});
-  showToast('Copied');
+  try {
+    await copyText(text);
+    showToast('Copied');
+  } catch (err) {
+    showError(err);
+  }
 }
 
 async function openIntegrationsModal(): Promise<void> {
@@ -331,10 +340,18 @@ async function handleSend(payload: {
 
 async function handleCopyMessage(text: string): Promise<void> {
   try {
-    await navigator.clipboard?.writeText(text);
+    await copyText(text);
     showToast('Copied');
   } catch {
     showToast('Copy failed', 'error');
+  }
+}
+
+async function handleToggleReaction(payload: { messageId: string; emoji: string }): Promise<void> {
+  try {
+    await ws.toggleReaction(payload.messageId, payload.emoji);
+  } catch (err) {
+    showError(err);
   }
 }
 
@@ -478,15 +495,17 @@ function isMongolianModal(mode: ModalKind): boolean {
         <MessageTimeline
           :channel="ws.activeChannel.value"
           :messages="ws.activeMessages.value"
+          :reactions-by-msg="ws.reactionsByMsg"
           :users-by-id="ws.usersById"
           :current-user-id="user.user_id"
           :load-older="ws.loadOlder"
           :resolve-attachment-u-r-l="ws.resolveAttachmentURL"
           @reply="replyTarget = $event"
           @copy="handleCopyMessage"
+          @toggle-reaction="handleToggleReaction"
           @retry="ws.messaging.retryMessage"
           @recall="handleRecall"
-          @preview-image="previewImgUrl = $event"
+          @open-lightbox="lightbox = $event"
         />
 
         <MessageComposer
@@ -651,8 +670,30 @@ function isMongolianModal(mode: ModalKind): boolean {
     <button type="button" style="background: transparent; border: 0; color: #93c5fd; cursor: pointer;" @click="inviteBanner = null">×</button>
   </div>
 
-  <!-- Image lightbox -->
-  <div v-if="previewImgUrl" class="mn-overlay xamt-modal-backdrop" @click="previewImgUrl = ''">
-    <img :src="previewImgUrl" style="max-width: 90vw; max-height: 90vh; border-radius: 0.75rem; box-shadow: var(--xamt-shadow-lg);" />
+  <!-- Gallery Lightbox -->
+  <div v-if="lightbox" class="mn-overlay xamt-lightbox" @click.self="lightbox = null">
+    <button type="button" class="xamt-lightbox__close" aria-label="Close" @click="lightbox = null">×</button>
+    <button
+      v-if="lightbox.urls.length > 1 && lightbox.index > 0"
+      type="button"
+      class="xamt-lightbox__nav xamt-lightbox__nav--prev"
+      aria-label="Previous"
+      @click="lightbox.index -= 1"
+    >
+      ‹
+    </button>
+    <img :src="lightbox.urls[lightbox.index]" class="xamt-lightbox__img" alt="" />
+    <button
+      v-if="lightbox.urls.length > 1 && lightbox.index < lightbox.urls.length - 1"
+      type="button"
+      class="xamt-lightbox__nav xamt-lightbox__nav--next"
+      aria-label="Next"
+      @click="lightbox.index += 1"
+    >
+      ›
+    </button>
+    <div v-if="lightbox.urls.length > 1" class="xamt-lightbox__counter">
+      {{ lightbox.index + 1 }} / {{ lightbox.urls.length }}
+    </div>
   </div>
 </template>

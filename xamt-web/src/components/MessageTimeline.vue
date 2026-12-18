@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import type { UIMessage } from '@mgl-messaging';
-import type { ReplyRef, UserProfile, XamtChannel } from '../api/xamt';
+import type { ReactionsMap, ReplyRef, UserProfile, XamtChannel } from '../api/xamt';
 import MessageColumn from './MessageColumn.vue';
 
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
@@ -9,6 +9,7 @@ const GROUP_WINDOW_MS = 5 * 60 * 1000;
 const props = defineProps<{
   channel: XamtChannel | null;
   messages: UIMessage[];
+  reactionsByMsg: Record<string, ReactionsMap>;
   usersById: Record<string, UserProfile>;
   currentUserId: string;
   loadOlder: () => Promise<boolean>;
@@ -18,9 +19,10 @@ const props = defineProps<{
 const emit = defineEmits<{
   reply: [ref: ReplyRef];
   copy: [text: string];
+  toggleReaction: [payload: { messageId: string; emoji: string }];
   retry: [clientMessageId: string];
   recall: [messageId: string];
-  previewImage: [url: string];
+  openLightbox: [payload: { urls: string[]; index: number }];
 }>();
 
 const surfaceRef = ref<HTMLElement | null>(null);
@@ -191,6 +193,8 @@ onBeforeUnmount(() => {
           <MessageColumn
             :message="msg"
             :author="usersById[msg.sender_id]"
+            :reactions="reactionsByMsg[msg.message_id]"
+            :current-user-id="currentUserId"
             :is-mine="msg.sender_id === currentUserId"
             :grouped="grouped"
             :selected="selectedMsgId === msg.message_id"
@@ -199,10 +203,11 @@ onBeforeUnmount(() => {
             @select="toggleSelectMessage"
             @reply="emit('reply', $event)"
             @copy="emit('copy', $event)"
+            @toggle-reaction="emit('toggleReaction', $event)"
             @jump-to="jumpToMessage"
             @retry="emit('retry', $event)"
             @recall="emit('recall', $event)"
-            @preview-image="emit('previewImage', $event)"
+            @open-lightbox="emit('openLightbox', $event)"
           />
         </template>
       </div>
@@ -212,12 +217,13 @@ onBeforeUnmount(() => {
     <button
       v-if="isAwayFromLatest && channel"
       type="button"
-      class="xamt-jump-latest"
+      class="xamt-jump-latest mn-text"
       title="Jump to latest messages"
       @click="scrollToLatest(true)"
     >
       <span v-if="pendingNewCount > 0" class="xamt-jump-count">{{ pendingNewCount }}</span>
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+      <span>ᠰᠢᠨ᠎ᠡ</span>
+      <svg class="xamt-jump-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
         <polyline points="9 18 15 12 9 6" />
       </svg>
     </button>

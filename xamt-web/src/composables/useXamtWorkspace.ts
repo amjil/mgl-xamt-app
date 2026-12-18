@@ -2,6 +2,7 @@ import { computed, reactive, ref, watch } from 'vue';
 import { useMessaging, type Attachment, type UIMessage } from '@mgl-messaging';
 import {
   XamtApiClient,
+  type ReactionsMap,
   type ReplyRef,
   type ServerMember,
   type UserProfile,
@@ -55,6 +56,8 @@ export function useXamtWorkspace(
   });
   const lastReadByConv = reactive<Record<string, string>>(loadReadCursors(currentUser.user_id));
   const grantCache = new Map<string, CachedGrant>();
+  const reactionsByMsg = reactive<Record<string, ReactionsMap>>({});
+  const fetchedReactionMsgs = new Set<string>();
 
   let serverSelectSeq = 0;
   let channelSelectSeq = 0;
@@ -136,14 +139,63 @@ export function useXamtWorkspace(
     }
   }
 
+  async function ensureReactionsLoaded(channelId: string, messageIds: string[]): Promise<void> {
+    const missing = Array.from(new Set(messageIds)).filter(
+      (id) => id && !fetchedReactionMsgs.has(`${channelId}:${id}`),
+    );
+    if (missing.length === 0) return;
+    for (const id of missing) fetchedReactionMsgs.add(`${channelId}:${id}`);
+    try {
+      const map = await api.batchReactions(channelId, missing.slice(0, 200));
+      for (const id of missing) {
+        reactionsByMsg[id] = map[id] ?? {};
+      }
+    } catch {
+      for (const id of missing) fetchedReactionMsgs.delete(`${channelId}:${id}`);
+    }
+  }
+
+  async function toggleReaction(messageId: string, emoji: string): Promise<void> {
+    const channelId = activeChannelId.value;
+    if (!channelId) return;
+
+    const prev: ReactionsMap = {};
+    for (const [k, v] of Object.entries(reactionsByMsg[messageId] ?? {})) {
+      prev[k] = [...v];
+    }
+
+    // Optimistic toggle for instant Discord-like feedback.
+    const next: ReactionsMap = { ...prev };
+    const list = new Set(next[emoji] ?? []);
+    if (list.has(currentUser.user_id)) {
+      list.delete(currentUser.user_id);
+    } else {
+      list.add(currentUser.user_id);
+    }
+    if (list.size === 0) delete next[emoji];
+    else next[emoji] = Array.from(list);
+    reactionsByMsg[messageId] = next;
+
+    try {
+      reactionsByMsg[messageId] = await api.toggleReaction(channelId, messageId, emoji);
+    } catch (err) {
+      reactionsByMsg[messageId] = prev;
+      throw err;
+    }
+  }
+
   watch(
     activeMessages,
     (list) => {
       const ids = list.map((m) => m.sender_id).filter(Boolean);
       void ensureUsersLoaded(ids);
-      const convId = activeChannel.value?.messaging_conversation_id;
-      if (convId && list.length > 0) {
-        markConversationRead(convId);
+      const ch = activeChannel.value;
+      if (ch && list.length > 0) {
+        markConversationRead(ch.messaging_conversation_id);
+        const sentIds = list
+          .filter((m) => m.delivery_status === 'sent' && !m.deleted_at)
+          .map((m) => m.message_id);
+        void ensureReactionsLoaded(ch.channel_id, sentIds);
       }
     },
     { immediate: true },
@@ -356,6 +408,8 @@ export function useXamtWorkspace(
     activeMessages,
     unreadByChannel,
     usersById,
+    reactionsByMsg,
+    toggleReaction,
     boot,
     selectServer,
     selectChannel,

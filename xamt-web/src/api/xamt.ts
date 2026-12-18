@@ -64,6 +64,8 @@ export interface ReplyRef {
   excerpt: string
 }
 
+export type ReactionsMap = Record<string, string[]>
+
 const API_BASE = (import.meta.env.VITE_XAMT_API_URL || "http://127.0.0.1:4002").replace(/\/+$/, "")
 
 export function getLoginRedirectUrl(next = "/"): string {
@@ -193,5 +195,24 @@ export class XamtApiClient {
       user_ids: userIds,
     })
     return res.items ?? []
+  }
+
+  async batchReactions(channelId: string, messageIds: string[]): Promise<Record<string, ReactionsMap>> {
+    if (messageIds.length === 0) return {}
+    const res = await this.request<{ items: Record<string, ReactionsMap> }>(
+      "POST",
+      `/api/v1/channels/${channelId}/reactions/batch`,
+      { message_ids: messageIds }
+    )
+    return res.items ?? {}
+  }
+
+  async toggleReaction(channelId: string, messageId: string, emoji: string): Promise<ReactionsMap> {
+    const res = await this.request<{ reactions: ReactionsMap }>(
+      "POST",
+      `/api/v1/channels/${channelId}/messages/${messageId}/reactions/toggle`,
+      { emoji }
+    )
+    return res.reactions ?? {}
   }
 }

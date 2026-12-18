@@ -84,6 +84,8 @@ func NewRouter(
 		r.Get("/channels/{channel_id}/integrations", s.handleListIntegrations)
 		r.Post("/channels/{channel_id}/integrations", s.handleBindIntegration)
 		r.Delete("/channels/{channel_id}/integrations/{integration_id}", s.handleUnbindIntegration)
+		r.Post("/channels/{channel_id}/reactions/batch", s.handleBatchReactions)
+		r.Post("/channels/{channel_id}/messages/{message_id}/reactions/toggle", s.handleToggleReaction)
 
 		// Batch user profiles for rendering chat message authors
 		r.Post("/users/batch", s.handleBatchUsers)
@@ -368,6 +370,55 @@ func (s *Server) handleUnbindIntegration(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleBatchReactions(w http.ResponseWriter, r *http.Request) {
+	uid, _ := auth.UserIDFromContext(r.Context())
+	channelID, err := uuid.Parse(chi.URLParam(r, "channel_id"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid channel_id")
+		return
+	}
+	var req struct {
+		MessageIDs []uuid.UUID `json:"message_ids"`
+	}
+	if err := decodeJSON(w, r, &req, false); err != nil {
+		writeDecodeErr(w, err)
+		return
+	}
+	if len(req.MessageIDs) > 200 {
+		writeErr(w, http.StatusBadRequest, "too many message_ids")
+		return
+	}
+	items, err := s.channelSvc.ListReactions(r.Context(), uid, channelID, req.MessageIDs)
+	if err != nil {
+		handleErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *Server) handleToggleReaction(w http.ResponseWriter, r *http.Request) {
+	uid, _ := auth.UserIDFromContext(r.Context())
+	channelID, err := uuid.Parse(chi.URLParam(r, "channel_id"))
+	messageID, err2 := uuid.Parse(chi.URLParam(r, "message_id"))
+	if err != nil || err2 != nil {
+		writeErr(w, http.StatusBadRequest, "invalid uuid")
+		return
+	}
+	var req struct {
+		Emoji string `json:"emoji"`
+	}
+	if err := decodeJSON(w, r, &req, false); err != nil {
+		writeDecodeErr(w, err)
+		return
+	}
+	reactions, err := s.channelSvc.ToggleReaction(r.Context(), uid, channelID, messageID, req.Emoji)
+	if err != nil {
+		handleErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"reactions": reactions})
 }
 
 func (s *Server) handleBatchUsers(w http.ResponseWriter, r *http.Request) {

@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { computed, reactive, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { wrapEmoji } from 'mgl-common-ui';
 import type { UIMessage } from '@mgl-messaging';
-import type { ReplyRef, UserProfile } from '../api/xamt';
+import type { ReactionsMap, ReplyRef, UserProfile } from '../api/xamt';
 import { renderSafeRichHtml } from '../utils/richHtml';
 
 const AVATAR_PALETTE = ['#2563eb', '#4f46e5', '#0284c7', '#7c3aed', '#0d9488', '#3b82f6'];
+const QUICK_EMOJIS = ['👍', '❤️', '😂', '🎉'];
+const LONG_TEXT_THRESHOLD = 400;
 
 const props = defineProps<{
   message: UIMessage;
   author?: UserProfile;
+  reactions?: ReactionsMap;
+  currentUserId: string;
   isMine: boolean;
   grouped: boolean;
   selected: boolean;
@@ -21,13 +25,15 @@ const emit = defineEmits<{
   select: [messageId: string];
   reply: [ref: ReplyRef];
   copy: [text: string];
+  toggleReaction: [payload: { messageId: string; emoji: string }];
   jumpTo: [messageId: string];
   retry: [clientMessageId: string];
   recall: [messageId: string];
-  previewImage: [url: string];
+  openLightbox: [payload: { urls: string[]; index: number }];
 }>();
 
 const thumbUrls = reactive<Record<string, string>>({});
+const expanded = ref(false);
 
 const isNotice = computed(() => props.message.message_type === 'notice');
 const isRecalled = computed(() => Boolean(props.message.deleted_at));
@@ -63,6 +69,10 @@ const safeRichHtml = computed(() => {
   const raw = props.message.content?.html;
   return typeof raw === 'string' && raw ? renderSafeRichHtml(raw) : '';
 });
+
+const isCollapsible = computed(
+  () => !isNotice.value && !isRecalled.value && Array.from(plainText.value).length > LONG_TEXT_THRESHOLD,
+);
 
 const replyRef = computed<ReplyRef | null>(() => {
   const raw = props.message.content?.reply_to as Partial<ReplyRef> | undefined;
@@ -101,7 +111,37 @@ const timeText = computed(() => {
   return Number.isNaN(d.getTime()) ? '' : d.toTimeString().slice(0, 5);
 });
 
+const imageAttachments = computed(() =>
+  props.message.attachments.filter(
+    (att) => att.attachment_type === 'image' && att.attachment_id && !att.metadata?.unavailable,
+  ),
+);
+
+const otherAttachments = computed(() =>
+  props.message.attachments.filter(
+    (att) => att.attachment_type !== 'image' || Boolean(att.metadata?.unavailable),
+  ),
+);
+
+const reactionEntries = computed(() => {
+  const map = props.reactions ?? {};
+  const ordered = [
+    ...QUICK_EMOJIS.filter((e) => (map[e]?.length ?? 0) > 0),
+    ...Object.keys(map).filter((e) => !QUICK_EMOJIS.includes(e) && (map[e]?.length ?? 0) > 0),
+  ];
+  return ordered.map((emoji) => ({
+    emoji,
+    users: map[emoji] ?? [],
+    isMine: (map[emoji] ?? []).includes(props.currentUserId),
+  }));
+});
+
+const showHeader = computed(() => !props.grouped || isNotice.value || Boolean(replyRef.value));
 const canAct = computed(() => !isRecalled.value && props.message.delivery_status === 'sent' && !isNotice.value);
+
+function galleryCountAttr(total: number): string {
+  return total > 8 ? 'overflow' : String(Math.max(1, total));
+}
 
 function triggerReply(): void {
   const rawExcerpt = plainText.value || (props.message.attachments.length ? '📎' : '');
@@ -114,17 +154,17 @@ function triggerReply(): void {
   });
 }
 
+function react(emoji: string): void {
+  emit('toggleReaction', { messageId: props.message.message_id, emoji });
+}
+
 async function loadThumbnails(): Promise<void> {
   if (isRecalled.value || props.message.delivery_status !== 'sent') return;
-  for (const att of props.message.attachments) {
-    if (att.attachment_type !== 'image' || !att.attachment_id) continue;
-    if (att.metadata?.unavailable || thumbUrls[att.attachment_id]) continue;
+  for (const att of imageAttachments.value) {
+    const id = att.attachment_id!;
+    if (thumbUrls[id]) continue;
     try {
-      thumbUrls[att.attachment_id] = await props.resolveAttachmentURL(
-        props.message.message_id,
-        att.attachment_id,
-        'thumbnail',
-      );
+      thumbUrls[id] = await props.resolveAttachmentURL(props.message.message_id, id, 'thumbnail');
     } catch {
       // Ignore expired/deleted image load errors.
     }
@@ -144,13 +184,22 @@ watch(
   { immediate: true },
 );
 
-async function openImage(attId?: string): Promise<void> {
-  if (!attId) return;
-  try {
-    const url = await props.resolveAttachmentURL(props.message.message_id, attId, 'medium');
-    emit('previewImage', url);
-  } catch {
-    // Attachment may have expired or been deleted.
+async function openGalleryAt(index: number): Promise<void> {
+  const list = imageAttachments.value;
+  if (list.length === 0) return;
+  const resolved = await Promise.all(
+    list.map(async (att) => {
+      const id = att.attachment_id!;
+      try {
+        return await props.resolveAttachmentURL(props.message.message_id, id, 'medium');
+      } catch {
+        return thumbUrls[id] || '';
+      }
+    }),
+  );
+  const validUrls = resolved.filter(Boolean);
+  if (validUrls.length > 0) {
+    emit('openLightbox', { urls: validUrls, index: Math.min(index, validUrls.length - 1) });
   }
 }
 
@@ -172,14 +221,28 @@ async function downloadFile(attId?: string): Promise<void> {
     :class="{
       'is-mine': isMine && !isNotice,
       'is-notice': isNotice,
-      'is-grouped': grouped && !isNotice && !replyRef,
+      'is-grouped': !showHeader,
       'is-selected': selected,
       'is-highlighted': highlighted,
     }"
-    @click="canAct && emit('select', message.message_id)"
+    @click.stop="canAct && emit('select', message.message_id)"
   >
-    <!-- Floating Discord-style hover / tap action pill -->
-    <div v-if="canAct" class="xamt-msg-actions" @click.stop>
+    <!-- Unified floating glass Discord action bar: quick reactions + reply / copy / recall -->
+    <div v-if="canAct" class="xamt-msg-actions" role="toolbar" @click.stop>
+      <button
+        v-for="emoji in QUICK_EMOJIS"
+        :key="emoji"
+        type="button"
+        class="xamt-action-emoji"
+        :class="{ active: (reactions?.[emoji] ?? []).includes(currentUserId) }"
+        :title="`React ${emoji}`"
+        @click="react(emoji)"
+      >
+        {{ emoji }}
+      </button>
+
+      <span class="xamt-actions-sep" aria-hidden="true" />
+
       <button
         type="button"
         class="xamt-icon-btn"
@@ -223,91 +286,156 @@ async function downloadFile(attId?: string): Promise<void> {
       </button>
     </div>
 
-    <!-- Quoted reply reference column -->
-    <button
-      v-if="replyRef && !isRecalled"
-      type="button"
-      class="xamt-reply-quote"
-      @click.stop="emit('jumpTo', replyRef.message_id)"
-    >
-      <span class="xamt-reply-quote-author mn-text">{{ replyRef.author_name || '…' }}</span>
-      <span v-if="replyRef.excerpt" class="xamt-reply-quote-text mn-text">{{ replyRef.excerpt }}</span>
-    </button>
-
-    <!-- Author avatar + header column -->
-    <template v-if="isNotice">
-      <div class="xamt-msg-header">
-        <span class="xamt-notice-badge">{{ authorLabel }}</span>
-        <span class="xamt-msg-time mn-upright">{{ timeText }}</span>
+    <!-- Top avatar slot (same footprint spacer on grouped messages for crisp top alignment) -->
+    <div class="xamt-msg-head-slot">
+      <div v-if="isNotice" class="xamt-notice-icon">⚡</div>
+      <div v-else-if="showHeader" class="xamt-avatar xamt-avatar--msg" :style="{ background: avatarColor }">
+        {{ authorInitial }}
       </div>
-    </template>
-    <template v-else-if="!grouped || replyRef">
-      <div class="xamt-msg-gutter">
-        <div class="xamt-avatar" :style="{ background: avatarColor }">
-          {{ authorInitial }}
-        </div>
-        <div class="xamt-msg-header">
-          <span class="xamt-msg-author mn-text">{{ authorLabel }}</span>
-          <span class="xamt-msg-time mn-upright">{{ timeText }}</span>
-        </div>
-      </div>
-    </template>
+      <span v-else class="xamt-msg-time xamt-msg-time--hover">{{ timeText }}</span>
+    </div>
 
-    <!-- Message content columns -->
-    <p v-if="isRecalled" class="xamt-msg-recalled mn-text">
-      〈 ᠪᠤᠴᠠᠭᠠᠭᠳᠠᠪᠠ 〉
-    </p>
-
-    <template v-else>
-      <h4 v-if="isNotice && noticeTitleHtml" class="xamt-notice-title mn-text" v-html="noticeTitleHtml" />
-      <div v-if="safeRichHtml" class="xamt-rich-render" v-html="safeRichHtml" />
-      <p v-else-if="safeBodyHtml" class="xamt-msg-body mn-text" v-html="safeBodyHtml" />
-
-      <a
-        v-if="isNotice && safeNoticeLink"
-        class="xamt-notice-link mn-text"
-        :href="safeNoticeLink"
-        target="_blank"
-        rel="noopener noreferrer"
-        @click.stop
+    <!-- Body columns flowing left -> right below the avatar slot -->
+    <div class="xamt-msg-body-col">
+      <!-- Quoted reply strip -->
+      <button
+        v-if="replyRef && !isRecalled"
+        type="button"
+        class="xamt-reply-quote"
+        @click.stop="emit('jumpTo', replyRef.message_id)"
       >
-        <span>{{ noticeLinkLabel }}</span>
-        <span class="mn-upright">↗</span>
-      </a>
+        <span class="xamt-reply-quote-mark">↳</span>
+        <span class="xamt-reply-quote-author mn-text">{{ replyRef.author_name || '…' }}</span>
+        <span v-if="replyRef.excerpt" class="xamt-reply-quote-text mn-text">{{ replyRef.excerpt }}</span>
+      </button>
 
-      <template v-for="att in message.attachments" :key="att.attachment_id || att.storage_file_id">
-        <span v-if="att.metadata?.unavailable" class="xamt-msg-recalled mn-text">
-          〈 ᠹᠠᠢᠯ ᠤᠰᠠᠳᠬᠠᠭᠳᠠᠪᠠ 〉
-        </span>
-        <img
-          v-else-if="att.attachment_type === 'image' && att.attachment_id && thumbUrls[att.attachment_id]"
-          class="xamt-att-img"
-          :src="thumbUrls[att.attachment_id]"
-          :alt="String(att.metadata?.original_name || 'image')"
-          @click.stop="openImage(att.attachment_id)"
-        />
-        <button
-          v-else-if="att.attachment_id"
-          type="button"
-          class="xamt-att-file mn-text"
-          @click.stop="downloadFile(att.attachment_id)"
+      <!-- Author + sideways timestamp column -->
+      <header v-if="showHeader" class="xamt-msg-header">
+        <span v-if="isNotice" class="xamt-notice-badge">{{ authorLabel }}</span>
+        <span v-else class="xamt-msg-author mn-text">{{ authorLabel }}</span>
+        <time class="xamt-msg-time" :datetime="message.created_at">{{ timeText }}</time>
+      </header>
+
+      <!-- Recalled tombstone -->
+      <p v-if="isRecalled" class="xamt-msg-recalled mn-text">
+        〈 ᠪᠤᠴᠠᠭᠠᠭᠳᠠᠪᠠ 〉
+      </p>
+
+      <template v-else>
+        <h4 v-if="isNotice && noticeTitleHtml" class="xamt-notice-title mn-text" v-html="noticeTitleHtml" />
+
+        <!-- Text / Rich-text content with long-message collapse mask -->
+        <div
+          v-if="safeRichHtml || safeBodyHtml"
+          class="xamt-msg-content-wrap"
+          :class="{ 'is-collapsible': isCollapsible }"
         >
-          <span class="mn-upright">📎</span>
-          <span>{{ String(att.metadata?.original_name || 'file') }}</span>
-        </button>
+          <div
+            class="xamt-text-body"
+            :class="{ 'is-collapsed': isCollapsible && !expanded }"
+          >
+            <div v-if="safeRichHtml" class="xamt-rich-render" v-html="safeRichHtml" />
+            <p v-else class="xamt-msg-body mn-text" v-html="safeBodyHtml" />
+          </div>
+
+          <div
+            v-if="isCollapsible"
+            class="xamt-read-more-mask"
+            :class="{ 'is-expanded': expanded }"
+          >
+            <button
+              type="button"
+              class="xamt-read-more-btn mn-text"
+              @click.stop="expanded = !expanded"
+            >
+              {{ expanded ? 'ᠬᠤᠷᠢᠶᠠᠬᠤ' : 'ᠳᠡᠯᠭᠡᠷᠡᠩᠭᠦᠢ' }}
+            </button>
+          </div>
+        </div>
+
+        <a
+          v-if="isNotice && safeNoticeLink"
+          class="xamt-notice-link mn-text"
+          :href="safeNoticeLink"
+          target="_blank"
+          rel="noopener noreferrer"
+          @click.stop
+        >
+          <span>{{ noticeLinkLabel }}</span>
+          <span class="mn-upright">↗</span>
+        </a>
+
+        <!-- Multi-image vertical-lr photo mosaic -->
+        <div
+          v-if="imageAttachments.length > 0"
+          class="xamt-media-grid"
+          :data-count="galleryCountAttr(imageAttachments.length)"
+        >
+          <button
+            v-for="(att, idx) in imageAttachments.slice(0, 8)"
+            :key="att.attachment_id"
+            type="button"
+            class="xamt-media-grid__cell"
+            @click.stop="openGalleryAt(idx)"
+          >
+            <img
+              v-if="thumbUrls[att.attachment_id!]"
+              :src="thumbUrls[att.attachment_id!]"
+              :alt="String(att.metadata?.original_name || 'image')"
+              loading="lazy"
+            />
+            <span v-else class="xamt-media-grid__placeholder" />
+            <span v-if="imageAttachments.length > 8 && idx === 7" class="xamt-media-grid__more">
+              +{{ imageAttachments.length - 8 }}
+            </span>
+          </button>
+        </div>
+
+        <!-- Non-image or unavailable attachments -->
+        <template v-for="att in otherAttachments" :key="att.attachment_id || att.storage_file_id">
+          <span v-if="att.metadata?.unavailable" class="xamt-msg-recalled mn-text">
+            〈 ᠹᠠᠢᠯ ᠤᠰᠠᠳᠬᠠᠭᠳᠠᠪᠠ 〉
+          </span>
+          <button
+            v-else-if="att.attachment_id"
+            type="button"
+            class="xamt-att-file mn-text"
+            @click.stop="downloadFile(att.attachment_id)"
+          >
+            <span class="mn-upright">📎</span>
+            <span>{{ String(att.metadata?.original_name || 'file') }}</span>
+          </button>
+        </template>
+
+        <!-- Active reactions strip (only rendered when message has >= 1 reaction) -->
+        <div v-if="reactionEntries.length > 0" class="xamt-reactions" @click.stop>
+          <button
+            v-for="item in reactionEntries"
+            :key="item.emoji"
+            type="button"
+            class="xamt-reaction"
+            :class="{ 'is-mine': item.isMine }"
+            :data-digits="String(item.users.length).length"
+            :title="`${item.emoji} ${item.users.length}`"
+            @click="react(item.emoji)"
+          >
+            <span class="xamt-reaction__emoji">{{ item.emoji }}</span>
+            <span class="xamt-reaction__count">{{ item.users.length }}</span>
+          </button>
+        </div>
+
+        <div v-if="message.delivery_status !== 'sent'" class="mn-latin" style="font-size: 11px; color: var(--mn-muted);">
+          <span v-if="message.delivery_status === 'queued' || message.delivery_status === 'sending'">…</span>
+          <button
+            v-else-if="message.delivery_status === 'failed' && message.client_message_id"
+            type="button"
+            class="xamt-icon-btn bordered danger"
+            @click.stop="emit('retry', message.client_message_id)"
+          >
+            Retry
+          </button>
+        </div>
       </template>
-
-      <div v-if="message.delivery_status !== 'sent'" class="mn-latin" style="font-size: 11px; color: var(--mn-muted);">
-        <span v-if="message.delivery_status === 'queued' || message.delivery_status === 'sending'">…</span>
-        <button
-          v-else-if="message.delivery_status === 'failed' && message.client_message_id"
-          type="button"
-          class="xamt-icon-btn bordered danger"
-          @click.stop="emit('retry', message.client_message_id)"
-        >
-          Retry
-        </button>
-      </div>
-    </template>
+    </div>
   </article>
 </template>
