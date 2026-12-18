@@ -1,0 +1,364 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"xamt/internal/auth"
+	"xamt/internal/channel"
+	"xamt/internal/server"
+)
+
+type Server struct {
+	db         *pgxpool.Pool
+	oauthH     *auth.OAuthHandler
+	verifier   *auth.Verifier
+	serverSvc  *server.Service
+	channelSvc *channel.Service
+}
+
+func NewRouter(
+	db *pgxpool.Pool,
+	oauthH *auth.OAuthHandler,
+	verifier *auth.Verifier,
+	serverSvc *server.Service,
+	channelSvc *channel.Service,
+	allowedOrigins []string,
+) http.Handler {
+	s := &Server{
+		db:         db,
+		oauthH:     oauthH,
+		verifier:   verifier,
+		serverSvc:  serverSvc,
+		channelSvc: channelSvc,
+	}
+
+	r := chi.NewRouter()
+	r.Use(middleware.RequestID)
+	r.Use(middleware.RealIP)
+	r.Use(middleware.Recoverer)
+	r.Use(corsMiddleware(allowedOrigins))
+
+	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+
+	// OAuth2 browser login & BFF session endpoints (Cookie based)
+	r.Get("/auth/login", s.oauthH.HandleLogin)
+	r.Get("/auth/mgl/callback", s.oauthH.HandleCallback)
+	r.Get("/api/v1/auth/session", s.oauthH.HandleSession)
+	r.Post("/api/v1/auth/logout", s.oauthH.HandleLogout)
+
+	// Authenticated REST API (Bearer mgl-id Access Token)
+	r.Route("/api/v1", func(r chi.Router) {
+		r.Use(middleware.Timeout(15 * time.Second))
+		r.Use(s.verifier.Middleware)
+
+		// Servers & Invites
+		r.Get("/servers", s.handleListServers)
+		r.Post("/servers", s.handleCreateServer)
+		r.Get("/servers/{server_id}/members", s.handleListMembers)
+		r.Delete("/servers/{server_id}/members/{user_id}", s.handleRemoveMember)
+		r.Post("/servers/{server_id}/invites", s.handleCreateInvite)
+		r.Post("/invites/{code}/join", s.handleJoinInvite)
+
+		// Channels & Generic Event Bindings
+		r.Get("/servers/{server_id}/channels", s.handleListChannels)
+		r.Post("/servers/{server_id}/channels", s.handleCreateChannel)
+		r.Delete("/channels/{channel_id}", s.handleArchiveChannel)
+		r.Get("/channels/{channel_id}/integrations", s.handleListIntegrations)
+		r.Post("/channels/{channel_id}/integrations", s.handleBindIntegration)
+		r.Delete("/channels/{channel_id}/integrations/{integration_id}", s.handleUnbindIntegration)
+
+		// Batch user profiles for rendering chat message authors
+		r.Post("/users/batch", s.handleBatchUsers)
+	})
+
+	return r
+}
+
+func (s *Server) handleListServers(w http.ResponseWriter, r *http.Request) {
+	uid, _ := auth.UserIDFromContext(r.Context())
+	items, err := s.serverSvc.ListMine(r.Context(), uid)
+	if err != nil {
+		handleErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *Server) handleCreateServer(w http.ResponseWriter, r *http.Request) {
+	uid, _ := auth.UserIDFromContext(r.Context())
+	var req struct {
+		Name        string     `json:"name"`
+		Description string     `json:"description"`
+		IconImageID *uuid.UUID `json:"icon_image_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	srv, err := s.serverSvc.Create(r.Context(), uid, req.Name, req.Description, req.IconImageID)
+	if err != nil {
+		handleErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, srv)
+}
+
+func (s *Server) handleListMembers(w http.ResponseWriter, r *http.Request) {
+	uid, _ := auth.UserIDFromContext(r.Context())
+	serverID, err := uuid.Parse(chi.URLParam(r, "server_id"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid server_id")
+		return
+	}
+	items, err := s.serverSvc.ListMembers(r.Context(), uid, serverID)
+	if err != nil {
+		handleErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *Server) handleRemoveMember(w http.ResponseWriter, r *http.Request) {
+	uid, _ := auth.UserIDFromContext(r.Context())
+	serverID, err := uuid.Parse(chi.URLParam(r, "server_id"))
+	targetID, err2 := uuid.Parse(chi.URLParam(r, "user_id"))
+	if err != nil || err2 != nil {
+		writeErr(w, http.StatusBadRequest, "invalid uuid")
+		return
+	}
+	if err := s.serverSvc.RemoveMember(r.Context(), uid, serverID, targetID); err != nil {
+		handleErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request) {
+	uid, _ := auth.UserIDFromContext(r.Context())
+	serverID, err := uuid.Parse(chi.URLParam(r, "server_id"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid server_id")
+		return
+	}
+	var req struct {
+		MaxUses    int `json:"max_uses"`
+		TTLSeconds int `json:"ttl_seconds"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	inv, err := s.serverSvc.CreateInvite(r.Context(), uid, serverID, req.MaxUses, time.Duration(req.TTLSeconds)*time.Second)
+	if err != nil {
+		handleErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, inv)
+}
+
+func (s *Server) handleJoinInvite(w http.ResponseWriter, r *http.Request) {
+	uid, _ := auth.UserIDFromContext(r.Context())
+	serverID, err := s.serverSvc.JoinByInvite(r.Context(), uid, chi.URLParam(r, "code"))
+	if err != nil {
+		handleErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"server_id": serverID})
+}
+
+func (s *Server) handleListChannels(w http.ResponseWriter, r *http.Request) {
+	uid, _ := auth.UserIDFromContext(r.Context())
+	serverID, err := uuid.Parse(chi.URLParam(r, "server_id"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid server_id")
+		return
+	}
+	items, err := s.channelSvc.ListByServer(r.Context(), uid, serverID)
+	if err != nil {
+		handleErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *Server) handleCreateChannel(w http.ResponseWriter, r *http.Request) {
+	uid, _ := auth.UserIDFromContext(r.Context())
+	serverID, err := uuid.Parse(chi.URLParam(r, "server_id"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid server_id")
+		return
+	}
+	var req struct {
+		Name  string `json:"name"`
+		Topic string `json:"topic"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	ch, err := s.channelSvc.Create(r.Context(), uid, serverID, req.Name, req.Topic)
+	if err != nil {
+		handleErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, ch)
+}
+
+func (s *Server) handleArchiveChannel(w http.ResponseWriter, r *http.Request) {
+	uid, _ := auth.UserIDFromContext(r.Context())
+	channelID, err := uuid.Parse(chi.URLParam(r, "channel_id"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid channel_id")
+		return
+	}
+	if err := s.channelSvc.Archive(r.Context(), uid, channelID); err != nil {
+		handleErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleListIntegrations(w http.ResponseWriter, r *http.Request) {
+	uid, _ := auth.UserIDFromContext(r.Context())
+	channelID, err := uuid.Parse(chi.URLParam(r, "channel_id"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid channel_id")
+		return
+	}
+	items, err := s.channelSvc.ListIntegrations(r.Context(), uid, channelID)
+	if err != nil {
+		handleErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *Server) handleBindIntegration(w http.ResponseWriter, r *http.Request) {
+	uid, _ := auth.UserIDFromContext(r.Context())
+	channelID, err := uuid.Parse(chi.URLParam(r, "channel_id"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid channel_id")
+		return
+	}
+	var req struct {
+		EventSubject string `json:"event_subject"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	integ, err := s.channelSvc.BindEventSubject(r.Context(), uid, channelID, req.EventSubject)
+	if err != nil {
+		handleErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, integ)
+}
+
+func (s *Server) handleUnbindIntegration(w http.ResponseWriter, r *http.Request) {
+	uid, _ := auth.UserIDFromContext(r.Context())
+	channelID, err := uuid.Parse(chi.URLParam(r, "channel_id"))
+	integID, err2 := uuid.Parse(chi.URLParam(r, "integration_id"))
+	if err != nil || err2 != nil {
+		writeErr(w, http.StatusBadRequest, "invalid uuid")
+		return
+	}
+	if err := s.channelSvc.UnbindEventSubject(r.Context(), uid, channelID, integID); err != nil {
+		handleErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleBatchUsers(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		UserIDs []uuid.UUID `json:"user_ids"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.UserIDs) > 100 {
+		writeErr(w, http.StatusBadRequest, "invalid user_ids")
+		return
+	}
+	if len(req.UserIDs) == 0 {
+		writeJSON(w, http.StatusOK, map[string]any{"items": []auth.UserProfile{}})
+		return
+	}
+
+	rows, err := s.db.Query(r.Context(), `
+		SELECT user_id, username, display_name, avatar_url, status
+		FROM users
+		WHERE user_id = ANY($1)
+	`, req.UserIDs)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	defer rows.Close()
+
+	items := make([]auth.UserProfile, 0, len(req.UserIDs))
+	for rows.Next() {
+		var u auth.UserProfile
+		if err := rows.Scan(&u.UserID, &u.Username, &u.DisplayName, &u.AvatarURL, &u.Status); err != nil {
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		items = append(items, u)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func corsMiddleware(allowed []string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			origin := r.Header.Get("Origin")
+			if origin != "" {
+				w.Header().Add("Vary", "Origin")
+				for _, a := range allowed {
+					if a == "*" || a == origin {
+						w.Header().Set("Access-Control-Allow-Origin", origin)
+						w.Header().Set("Access-Control-Allow-Credentials", "true")
+						break
+					}
+				}
+				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+			}
+			if r.Method == http.MethodOptions {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func handleErr(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, server.ErrInvalidInput), errors.Is(err, channel.ErrInvalidInput):
+		writeErr(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, server.ErrForbidden), errors.Is(err, channel.ErrForbidden):
+		writeErr(w, http.StatusForbidden, err.Error())
+	case errors.Is(err, server.ErrNotFound), errors.Is(err, channel.ErrNotFound):
+		writeErr(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, server.ErrInviteExpired):
+		writeErr(w, http.StatusGone, err.Error())
+	default:
+		writeErr(w, http.StatusInternalServerError, "internal server error")
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}

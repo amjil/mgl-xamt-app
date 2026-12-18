@@ -1,25 +1,27 @@
-module xamt-server
+module xamt
 
-go 1.27.1
+go 1.24
 
 require (
-	github.com/coder/websocket v1.8.16
-	github.com/coreos/go-oidc/v3 v3.22.0
+	github.com/amjil/mgl-event-bus v0.1.0
+	github.com/go-chi/chi/v5 v5.1.0
 	github.com/google/uuid v1.6.0
-	github.com/jackc/pgx/v5 v5.13.0
-	github.com/microcosm-cc/bluemonday v1.0.27
-	golang.org/x/image v0.49.0
-	golang.org/x/oauth2 v0.38.0
+	github.com/jackc/pgx/v5 v5.7.2
 )
 
 require (
-	github.com/aymerick/douceur v0.2.0 // indirect
-	github.com/go-jose/go-jose/v4 v4.1.8 // indirect
-	github.com/gorilla/css v1.0.1 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
-	github.com/jackc/puddle/v2 v2.2.3 // indirect
-	golang.org/x/net v0.26.0 // indirect
-	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/text v0.45.0 // indirect
+	github.com/jackc/puddle/v2 v2.2.2 // indirect
+	github.com/klauspost/compress v1.17.9 // indirect
+	github.com/nats-io/nats.go v1.39.1 // indirect
+	github.com/nats-io/nkeys v0.4.9 // indirect
+	github.com/nats-io/nuid v1.0.1 // indirect
+	github.com/oklog/ulid/v2 v2.1.0 // indirect
+	golang.org/x/crypto v0.31.0 // indirect
+	golang.org/x/sync v0.10.0 // indirect
+	golang.org/x/sys v0.28.0 // indirect
+	golang.org/x/text v0.21.0 // indirect
 )
+
+replace github.com/amjil/mgl-event-bus => ../mgl-event-bus

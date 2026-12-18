@@ -10,7 +10,7 @@
 /dist/
 /build/
 /xamt-server
-/schema-check
+/bin/
 
 # Go workspace
 go.work

@@ -1,0 +1,170 @@
+export interface UserProfile {
+  user_id: string
+  username: string
+  display_name: string
+  avatar_url: string
+  status: string
+}
+
+export interface SessionInfo {
+  user: UserProfile
+  access_token: string
+  expires_at: string
+}
+
+export interface XamtServer {
+  server_id: string
+  name: string
+  description: string
+  icon_image_id?: string
+  owner_id: string
+  my_role: "owner" | "admin" | "member"
+  created_at: string
+}
+
+export interface XamtChannel {
+  channel_id: string
+  server_id: string
+  messaging_conversation_id: string
+  name: string
+  topic: string
+  position: number
+  created_at: string
+}
+
+export interface ChannelIntegration {
+  integration_id: string
+  channel_id: string
+  event_subject: string
+  enabled: boolean
+  created_at: string
+}
+
+export interface ServerInvite {
+  code: string
+  server_id: string
+  max_uses: number
+  uses: number
+  expires_at?: string
+}
+
+export interface ServerMember {
+  user_id: string
+  username: string
+  display_name: string
+  avatar_url: string
+  role: "owner" | "admin" | "member"
+  joined_at: string
+}
+
+const API_BASE = (import.meta.env.VITE_XAMT_API_URL || "http://127.0.0.1:4002").replace(/\/+$/, "")
+
+export function getLoginRedirectUrl(next = "/"): string {
+  return `${API_BASE}/auth/login?next=${encodeURIComponent(next)}`
+}
+
+export async function fetchSession(): Promise<SessionInfo | null> {
+  const res = await fetch(`${API_BASE}/api/v1/auth/session`, {
+    method: "GET",
+    credentials: "include",
+  })
+  if (res.status === 401) return null
+  if (!res.ok) throw new Error(`Session check failed: HTTP ${res.status}`)
+  return (await res.json()) as SessionInfo
+}
+
+export async function logoutSession(): Promise<void> {
+  await fetch(`${API_BASE}/api/v1/auth/logout`, {
+    method: "POST",
+    credentials: "include",
+  })
+}
+
+export class XamtApiClient {
+  constructor(private readonly getToken: () => Promise<string>) {}
+
+  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const token = await this.getToken()
+    const res = await fetch(`${API_BASE}${path}`, {
+      method,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    })
+    if (!res.ok) {
+      const text = await res.text().catch(() => "")
+      throw new Error(`HTTP ${res.status}: ${text || res.statusText}`)
+    }
+    if (res.status === 204) return undefined as T
+    return (await res.json()) as T
+  }
+
+  async listServers(): Promise<XamtServer[]> {
+    const res = await this.request<{ items: XamtServer[] }>("GET", "/api/v1/servers")
+    return res.items ?? []
+  }
+
+  createServer(name: string, description = ""): Promise<XamtServer> {
+    return this.request<XamtServer>("POST", "/api/v1/servers", { name, description })
+  }
+
+  createInvite(serverId: string, maxUses = 0, ttlSeconds = 86400): Promise<ServerInvite> {
+    return this.request<ServerInvite>("POST", `/api/v1/servers/${serverId}/invites`, {
+      max_uses: maxUses,
+      ttl_seconds: ttlSeconds,
+    })
+  }
+
+  joinByInvite(code: string): Promise<{ server_id: string }> {
+    return this.request<{ server_id: string }>("POST", `/api/v1/invites/${encodeURIComponent(code)}/join`)
+  }
+
+  async listChannels(serverId: string): Promise<XamtChannel[]> {
+    const res = await this.request<{ items: XamtChannel[] }>("GET", `/api/v1/servers/${serverId}/channels`)
+    return res.items ?? []
+  }
+
+  async listMembers(serverId: string): Promise<ServerMember[]> {
+    const res = await this.request<{ items: ServerMember[] }>(
+      "GET",
+      `/api/v1/servers/${serverId}/members`
+    )
+    return res.items ?? []
+  }
+
+  createChannel(serverId: string, name: string, topic = ""): Promise<XamtChannel> {
+    return this.request<XamtChannel>("POST", `/api/v1/servers/${serverId}/channels`, { name, topic })
+  }
+
+  archiveChannel(channelId: string): Promise<void> {
+    return this.request<void>("DELETE", `/api/v1/channels/${channelId}`)
+  }
+
+  async listIntegrations(channelId: string): Promise<ChannelIntegration[]> {
+    const res = await this.request<{ items: ChannelIntegration[] }>(
+      "GET",
+      `/api/v1/channels/${channelId}/integrations`
+    )
+    return res.items ?? []
+  }
+
+  bindEventSubject(channelId: string, eventSubject: string): Promise<ChannelIntegration> {
+    return this.request<ChannelIntegration>("POST", `/api/v1/channels/${channelId}/integrations`, {
+      event_subject: eventSubject,
+    })
+  }
+
+  unbindEventSubject(channelId: string, integrationId: string): Promise<void> {
+    return this.request<void>("DELETE", `/api/v1/channels/${channelId}/integrations/${integrationId}`)
+  }
+
+  async batchUsers(userIds: string[]): Promise<UserProfile[]> {
+    if (userIds.length === 0) return []
+    const res = await this.request<{ items: UserProfile[] }>("POST", "/api/v1/users/batch", {
+      user_ids: userIds,
+    })
+    return res.items ?? []
+  }
+}

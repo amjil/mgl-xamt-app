@@ -1,0 +1,14 @@
+{
+  "routes": [
+    {
+      "name": "content_review_notice",
+      "stream": "MGL_NOMIO",
+      "subjects": ["mgl.nomio.review.requested"],
+      "target_channel_ids": ["00000000-0000-0000-0000-000000000000"],
+      "title_field": "title",
+      "body_template": "ᠰᠢᠨ᠎ᠡ ᠥᠭᠦᠯᠡᠯ ᠰᠢᠯᠭᠠᠬᠤ ᠬᠦᠰᠡᠯᠲᠡ ᠢᠷᠡᠪᠡ᠃",
+      "link_field": "review_url",
+      "link_label": "ᠰᠢᠯᠭᠠᠬᠤ ᠨᠢᠭᠤᠷ ᠨᠡᠭᠡᠭᠡᠬᠦ"
+    }
+  ]
+}

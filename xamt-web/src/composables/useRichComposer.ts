@@ -1,0 +1,644 @@
+import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue';
+import { createEditorCore, type EditorBlockNode, type MongolianEditorAPI } from 'mongolian-editor';
+import { MglIME, createCustomAdapter, measureCaretRect } from 'mgl-web-ime';
+
+const STORAGE_KEY = 'xamt_use_builtin_ime';
+const MARKER_SELECTOR = '.list-marker, .callout-icon, .toggle-arrow, input[type="checkbox"]';
+const ZWSP = '\u200b';
+
+export interface ComposerPayload {
+  text: string;
+  html?: string;
+  isRich: boolean;
+}
+
+interface MglImeInstance {
+  profile: 'desktop' | 'mobile';
+  keyboardEl?: HTMLElement & { visible?: boolean };
+  candidatesEl?: HTMLElement & { visible?: boolean };
+  core: { dismissComposition: () => void };
+  enable: () => void;
+  disable: () => void;
+  setMode: (mode: 'mongol' | 'latin') => void;
+  setKeyboardMode: (mode: 'auto' | 'system' | 'virtual') => void;
+  showKeyboard: () => void;
+  hideKeyboard: () => void;
+  syncMobileChrome: () => void;
+  toggleEmojiPicker: (anchor?: Element) => void;
+  getState: () => {
+    enabled: boolean;
+    mode: 'mongol' | 'latin';
+    composing: boolean;
+    composition: string;
+    keyboardVisible: boolean;
+    candidateVisible: boolean;
+  };
+  on: (event: string, fn: (detail: any) => void) => () => void;
+  destroy: () => void;
+}
+
+function isInsideMarker(node: Node | null): boolean {
+  if (!node) return false;
+  const el = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+  return Boolean(el?.closest(MARKER_SELECTOR));
+}
+
+function createBlockScopedAdapter(editorContent: HTMLElement, editorApi: MongolianEditorAPI) {
+  const getActiveEditable = (): HTMLElement | null => {
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0) {
+      const node = sel.anchorNode;
+      const el = node?.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node?.parentElement;
+      const editable = el?.closest('[contenteditable="true"]') as HTMLElement | null;
+      if (editable && editorContent.contains(editable)) return editable;
+    }
+    return editorContent.querySelector('.block-content[contenteditable="true"]');
+  };
+
+  const getActiveRange = (editable: HTMLElement): Range | null => {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return null;
+    const range = sel.getRangeAt(0);
+    if (!editable.contains(range.commonAncestorContainer)) return null;
+    return range;
+  };
+
+  const collectTextNodes = (editable: HTMLElement): Text[] => {
+    const out: Text[] = [];
+    const walker = document.createTreeWalker(editable, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!isInsideMarker(n)) out.push(n as Text);
+    }
+    return out;
+  };
+
+  const getEditableText = (editable: HTMLElement): string =>
+    collectTextNodes(editable)
+      .map((n) => n.data.replaceAll(ZWSP, ''))
+      .join('');
+
+  const offsetInEditable = (editable: HTMLElement, container: Node, offset: number): number => {
+    const pre = document.createRange();
+    try {
+      pre.setStart(editable, 0);
+      pre.setEnd(container, offset);
+    } catch {
+      return getEditableText(editable).length;
+    }
+    const holder = document.createElement('div');
+    holder.append(pre.cloneContents());
+    holder.querySelectorAll(MARKER_SELECTOR).forEach((n) => n.remove());
+    return (holder.textContent ?? '').replaceAll(ZWSP, '').length;
+  };
+
+  const setOffsetsInEditable = (editable: HTMLElement, start: number, end: number): void => {
+    const nodes = collectTextNodes(editable);
+    let pos = 0;
+    let startNode: Text | null = null;
+    let startOff = 0;
+    let endNode: Text | null = null;
+    let endOff = 0;
+
+    const findRawOffset = (data: string, cleanTarget: number): number => {
+      let raw = 0;
+      let clean = 0;
+      while (raw < data.length && clean < cleanTarget) {
+        if (data[raw] !== ZWSP) clean += 1;
+        raw += 1;
+      }
+      while (raw < data.length && data[raw] === ZWSP) raw += 1;
+      return raw;
+    };
+
+    for (const node of nodes) {
+      const cleanLen = node.data.replaceAll(ZWSP, '').length;
+      if (!startNode && pos + cleanLen >= start) {
+        startNode = node;
+        startOff = findRawOffset(node.data, start - pos);
+      }
+      if (!endNode && pos + cleanLen >= end) {
+        endNode = node;
+        endOff = findRawOffset(node.data, end - pos);
+        break;
+      }
+      pos += cleanLen;
+    }
+
+    const sel = window.getSelection();
+    if (!sel) return;
+
+    if (!startNode) {
+      editable.focus({ preventScroll: true });
+      const range = document.createRange();
+      const last = editable.lastChild;
+      if (last && last.nodeName === 'BR') {
+        range.setStartBefore(last);
+      } else {
+        range.selectNodeContents(editable);
+        range.collapse(false);
+      }
+      range.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      return;
+    }
+
+    if (!endNode) {
+      endNode = startNode;
+      endOff = startOff;
+    }
+
+    const range = document.createRange();
+    range.setStart(startNode, Math.min(startOff, startNode.data.length));
+    range.setEnd(endNode, Math.min(endOff, endNode.data.length));
+    sel.removeAllRanges();
+    sel.addRange(range);
+  };
+
+  const emitInput = (editable: HTMLElement) => {
+    editable.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+
+  const insertAtCaret = (text: string): void => {
+    if (text === '\n') {
+      editorApi.insertBreak();
+      return;
+    }
+
+    let editable = getActiveEditable();
+    if (!editable) {
+      editorApi.focus();
+      editable = getActiveEditable();
+    }
+    if (!editable) return;
+
+    editable.focus({ preventScroll: true });
+    let range = getActiveRange(editable);
+    if (!range) {
+      editorApi.focus();
+      editable = getActiveEditable();
+      if (!editable) return;
+      range = getActiveRange(editable);
+    }
+    if (!range) return;
+
+    if (!range.collapsed) {
+      range.deleteContents();
+    }
+
+    if (text) {
+      // Remove placeholder <br> in empty blocks before inserting text.
+      if (editable.childNodes.length === 1 && editable.firstChild?.nodeName === 'BR') {
+        editable.firstChild.remove();
+        range.setStart(editable, 0);
+        range.collapse(true);
+      }
+
+      if (range.startContainer.nodeType === Node.TEXT_NODE && !isInsideMarker(range.startContainer)) {
+        const textNode = range.startContainer as Text;
+        const off = range.startOffset;
+        textNode.insertData(off, text);
+        range.setStart(textNode, off + text.length);
+        range.collapse(true);
+      } else {
+        const node = document.createTextNode(text);
+        range.insertNode(node);
+        range.setStartAfter(node);
+        range.collapse(true);
+      }
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+    }
+
+    emitInput(editable);
+  };
+
+  return createCustomAdapter({
+    getElement: () => getActiveEditable() ?? editorContent,
+    focus: () => editorApi.focus(),
+    blur: () => {
+      const el = document.activeElement as HTMLElement | null;
+      if (el && editorContent.contains(el)) el.blur();
+    },
+
+    getText: () => {
+      const editable = getActiveEditable();
+      return editable ? getEditableText(editable) : '';
+    },
+
+    getSelection: () => {
+      const editable = getActiveEditable();
+      if (!editable) return { start: 0, end: 0 };
+      const range = getActiveRange(editable);
+      if (!range) {
+        const len = getEditableText(editable).length;
+        return { start: len, end: len };
+      }
+      return {
+        start: offsetInEditable(editable, range.startContainer, range.startOffset),
+        end: offsetInEditable(editable, range.endContainer, range.endOffset),
+      };
+    },
+
+    setSelection: ({ start, end }: { start: number; end?: number }) => {
+      const editable = getActiveEditable();
+      if (!editable) return;
+      setOffsetsInEditable(editable, start, end ?? start);
+    },
+
+    insertText: (text: string) => insertAtCaret(text ?? ''),
+    replaceSelection: (text: string) => insertAtCaret(text ?? ''),
+
+    deleteBackward: () => {
+      const editable = getActiveEditable();
+      if (!editable) return;
+      const range = getActiveRange(editable);
+      if (!range) return;
+
+      if (!range.collapsed) {
+        range.deleteContents();
+        emitInput(editable);
+        return;
+      }
+
+      const start = offsetInEditable(editable, range.startContainer, range.startOffset);
+      if (start <= 0) {
+        editorApi.deleteAtBoundary();
+        return;
+      }
+
+      const full = getEditableText(editable);
+      const before = full.slice(0, start);
+      const cps = Array.from(before);
+      const lastCp = cps.pop() ?? '';
+      setOffsetsInEditable(editable, start - lastCp.length, start);
+      const delRange = getActiveRange(editable);
+      if (delRange) delRange.deleteContents();
+      emitInput(editable);
+    },
+
+    deleteForward: () => {
+      const editable = getActiveEditable();
+      if (!editable) return;
+      const range = getActiveRange(editable);
+      if (!range) return;
+
+      if (!range.collapsed) {
+        range.deleteContents();
+        emitInput(editable);
+        return;
+      }
+
+      const start = offsetInEditable(editable, range.startContainer, range.startOffset);
+      const full = getEditableText(editable);
+      if (start >= full.length) return;
+      const firstCp = Array.from(full.slice(start))[0] ?? '';
+      setOffsetsInEditable(editable, start, start + firstCp.length);
+      const delRange = getActiveRange(editable);
+      if (delRange) delRange.deleteContents();
+      emitInput(editable);
+    },
+
+    replaceBeforeCaret: (deleteLen: number, text: string) => {
+      const editable = getActiveEditable();
+      if (!editable) {
+        if (text) insertAtCaret(text);
+        return;
+      }
+      const range = getActiveRange(editable);
+      const full = getEditableText(editable);
+      const start = range ? offsetInEditable(editable, range.startContainer, range.startOffset) : full.length;
+      const end = range ? offsetInEditable(editable, range.endContainer, range.endOffset) : full.length;
+
+      const beforeCps = Array.from(full.slice(0, start));
+      const del = Math.min(deleteLen ?? 0, beforeCps.length);
+      const keptStr = beforeCps.slice(0, beforeCps.length - del).join('');
+      setOffsetsInEditable(editable, keptStr.length, end);
+      insertAtCaret(text ?? '');
+    },
+
+    getTextBeforeCaret: () => {
+      const editable = getActiveEditable();
+      if (!editable) return '';
+      const range = getActiveRange(editable);
+      const full = getEditableText(editable);
+      if (!range) return full;
+      const start = offsetInEditable(editable, range.startContainer, range.startOffset);
+      return full.slice(0, start);
+    },
+
+    getCaretRect: () => {
+      const editable = getActiveEditable();
+      const range = editable ? getActiveRange(editable) : null;
+      return measureCaretRect(range, editable ?? editorContent);
+    },
+  });
+}
+
+function collectPlainText(nodes: EditorBlockNode[]): string {
+  const lines: string[] = [];
+  const walk = (list: EditorBlockNode[]) => {
+    for (const node of list) {
+      const t = (node.text ?? '').trim();
+      if (t) lines.push(t);
+      if (node.children?.length) walk(node.children);
+    }
+  };
+  walk(nodes);
+  return lines.join('\n').trim();
+}
+
+function hasRichFormatting(nodes: EditorBlockNode[]): boolean {
+  if (nodes.length > 1) return true;
+  const only = nodes[0];
+  if (!only) return false;
+  if (only.type !== 'paragraph' || (only.children && only.children.length > 0)) return true;
+  return /<(?:b|strong|i|em|u|a|br)\b/i.test(only.html || '');
+}
+
+export function useRichComposer(
+  hostRef: Ref<HTMLElement | null>,
+  opts: { baseUrl: string; onSend: () => void },
+) {
+  const useBuiltinIme = ref(localStorage.getItem(STORAGE_KEY) !== 'false');
+  const mode = ref<'mongol' | 'latin'>('mongol');
+  const isMobileProfile = ref(false);
+  const keyboardVisible = ref(false);
+  const hasContent = ref(false);
+
+  let editorApi: MongolianEditorAPI | null = null;
+  let editorContentEl: HTMLElement | null = null;
+  let ime: MglImeInstance | null = null;
+  let overlayObserver: ResizeObserver | null = null;
+  let blockAttrObserver: MutationObserver | null = null;
+  let rafId = 0;
+
+  function syncMobileInputMode(): void {
+    if (!editorContentEl) return;
+    const suppress = isMobileProfile.value && useBuiltinIme.value;
+    editorContentEl.querySelectorAll<HTMLElement>('.block-content[contenteditable="true"]').forEach((el) => {
+      if (suppress) {
+        el.setAttribute('inputmode', 'none');
+        el.setAttribute('virtualkeyboardpolicy', 'manual');
+      } else {
+        el.removeAttribute('inputmode');
+        el.removeAttribute('virtualkeyboardpolicy');
+      }
+    });
+  }
+
+  function syncKeyboardOffset(): void {
+    const root = document.documentElement;
+    if (!ime || ime.profile !== 'mobile' || !useBuiltinIme.value || !keyboardVisible.value) {
+      root.style.setProperty('--xamt-kb-h', '0px');
+      root.classList.remove('xamt-kb-open');
+      return;
+    }
+    const kbH = ime.keyboardEl?.visible ? ime.keyboardEl.offsetHeight || 280 : 0;
+    const candH = ime.candidatesEl?.visible ? ime.candidatesEl.offsetHeight : 0;
+    const total = kbH > 0 ? kbH + (candH > 0 ? candH + 14 : 0) : 0;
+    root.style.setProperty('--xamt-kb-h', `${total}px`);
+    root.classList.toggle('xamt-kb-open', total > 0);
+  }
+
+  function scheduleSyncOffset(): void {
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(() => {
+      rafId = 0;
+      ime?.syncMobileChrome();
+      syncKeyboardOffset();
+    });
+  }
+
+  function showKeyboard(): void {
+    if (!ime || ime.profile !== 'mobile' || !useBuiltinIme.value) return;
+    ime.showKeyboard();
+    keyboardVisible.value = true;
+    scheduleSyncOffset();
+  }
+
+  function hideKeyboard(): void {
+    ime?.core.dismissComposition();
+    if (ime?.profile === 'mobile') {
+      ime.hideKeyboard();
+      keyboardVisible.value = false;
+      syncKeyboardOffset();
+    }
+    const active = document.activeElement as HTMLElement | null;
+    if (active && editorContentEl?.contains(active)) {
+      active.blur();
+    }
+  }
+
+  function toggleKeyboard(): void {
+    if (keyboardVisible.value) {
+      hideKeyboard();
+    } else {
+      editorApi?.focus();
+      showKeyboard();
+    }
+  }
+
+  function applyPreference(): void {
+    if (!ime) return;
+    if (useBuiltinIme.value) {
+      ime.enable();
+      ime.setKeyboardMode('auto');
+      if (ime.profile === 'mobile') {
+        ime.hideKeyboard();
+        keyboardVisible.value = false;
+      }
+    } else {
+      ime.disable();
+      ime.setKeyboardMode('system');
+      keyboardVisible.value = false;
+    }
+    syncMobileInputMode();
+    syncKeyboardOffset();
+  }
+
+  function toggleBuiltinIme(): void {
+    useBuiltinIme.value = !useBuiltinIme.value;
+    localStorage.setItem(STORAGE_KEY, String(useBuiltinIme.value));
+    applyPreference();
+  }
+
+  function onGlobalKeydown(e: KeyboardEvent): void {
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'm') {
+      e.preventDefault();
+      toggleBuiltinIme();
+    }
+  }
+
+  function onEditorKeydown(e: KeyboardEvent): void {
+    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+
+    if (e.shiftKey) {
+      // Shift+Enter splits into a new paragraph or continues the current list item.
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      ime?.core.dismissComposition();
+      editorApi?.insertBreak();
+      return;
+    }
+
+    const state = ime?.getState();
+    if (useBuiltinIme.value && state?.composing && state.composition.length > 0) {
+      return;
+    }
+
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    ime?.core.dismissComposition();
+    opts.onSend();
+  }
+
+  function onEditorFocusIn(): void {
+    if (isMobileProfile.value && useBuiltinIme.value) {
+      syncMobileInputMode();
+      showKeyboard();
+    }
+  }
+
+  const onKbShow = () => {
+    keyboardVisible.value = true;
+    scheduleSyncOffset();
+  };
+
+  const onKbHide = () => {
+    keyboardVisible.value = false;
+    syncKeyboardOffset();
+  };
+
+  function getPayload(): ComposerPayload {
+    if (!editorApi) return { text: '', isRich: false };
+    const blocks = editorApi.getBlocks();
+    const text = collectPlainText(blocks);
+    const isRich = Boolean(text) && hasRichFormatting(blocks);
+    return {
+      text,
+      html: isRich ? editorApi.getHtml() : undefined,
+      isRich,
+    };
+  }
+
+  function clear(): void {
+    ime?.core.dismissComposition();
+    editorApi?.setBlocks([{ type: 'paragraph', html: '', text: '', children: [] }], { resetHistory: true });
+    hasContent.value = false;
+    syncMobileInputMode();
+  }
+
+  function setDisabled(disabled: boolean): void {
+    editorApi?.setReadOnly(disabled);
+  }
+
+  onMounted(() => {
+    const host = hostRef.value;
+    if (!host) return;
+
+    editorApi = createEditorCore(host, {
+      mode: 'richtext',
+      history: true,
+      trackBlockIds: true,
+      showPrintButton: false,
+      initialHtml: '<br>',
+      isComposing: () => Boolean(ime?.getState().composing),
+      onChange: (nodes) => {
+        hasContent.value = collectPlainText(nodes).length > 0;
+      },
+    });
+    if (!editorApi) return;
+
+    editorContentEl = host.querySelector('.editor-content');
+    if (!editorContentEl) return;
+
+    editorContentEl.addEventListener('keydown', onEditorKeydown, true);
+    editorContentEl.addEventListener('focusin', onEditorFocusIn);
+    window.addEventListener('keydown', onGlobalKeydown, true);
+
+    const adapter = createBlockScopedAdapter(editorContentEl, editorApi);
+    ime = new MglIME({
+      target: editorContentEl,
+      adapter,
+      profile: 'auto',
+      keyboard: useBuiltinIme.value ? 'auto' : 'system',
+      baseUrl: opts.baseUrl,
+      mount: document.body,
+      shouldHandle: (ev: Event) => {
+        // Release Enter when not composing a phonetic word so chat Enter-to-send runs.
+        if (ev.type === 'keydown') {
+          const ke = ev as KeyboardEvent;
+          if (ke.key === 'Enter' && !ke.shiftKey && !ke.isComposing) {
+            const st = ime?.getState();
+            if (!st?.composing || st.composition.length === 0) return false;
+          }
+        }
+        return true;
+      },
+    }) as unknown as MglImeInstance;
+
+    isMobileProfile.value = ime.profile === 'mobile';
+
+    ime.on('mgl-ime-mode-change', ({ mode: next }: { mode: 'mongol' | 'latin' }) => {
+      mode.value = next;
+    });
+    ime.on('state', () => {
+      if (isMobileProfile.value && keyboardVisible.value) {
+        scheduleSyncOffset();
+      }
+    });
+
+    ime.keyboardEl?.addEventListener('mgl-ime-keyboard-show', onKbShow);
+    ime.keyboardEl?.addEventListener('mgl-ime-keyboard-hide', onKbHide);
+
+    if (typeof ResizeObserver !== 'undefined') {
+      overlayObserver = new ResizeObserver(() => {
+        if (isMobileProfile.value && keyboardVisible.value) syncKeyboardOffset();
+      });
+      if (ime.keyboardEl) overlayObserver.observe(ime.keyboardEl);
+      if (ime.candidatesEl) overlayObserver.observe(ime.candidatesEl);
+    }
+
+    blockAttrObserver = new MutationObserver(() => syncMobileInputMode());
+    blockAttrObserver.observe(editorContentEl, { childList: true, subtree: true });
+
+    applyPreference();
+  });
+
+  onBeforeUnmount(() => {
+    if (rafId) cancelAnimationFrame(rafId);
+    editorContentEl?.removeEventListener('keydown', onEditorKeydown, true);
+    editorContentEl?.removeEventListener('focusin', onEditorFocusIn);
+    window.removeEventListener('keydown', onGlobalKeydown, true);
+    ime?.keyboardEl?.removeEventListener('mgl-ime-keyboard-show', onKbShow);
+    ime?.keyboardEl?.removeEventListener('mgl-ime-keyboard-hide', onKbHide);
+    overlayObserver?.disconnect();
+    blockAttrObserver?.disconnect();
+    ime?.destroy();
+    editorApi?.destroy();
+    ime = null;
+    editorApi = null;
+
+    const root = document.documentElement;
+    root.style.setProperty('--xamt-kb-h', '0px');
+    root.classList.remove('xamt-kb-open');
+  });
+
+  return {
+    useBuiltinIme,
+    mode,
+    isMobileProfile,
+    keyboardVisible,
+    hasContent,
+    getPayload,
+    clear,
+    setDisabled,
+    toggleBuiltinIme,
+    toggleMode: () => ime?.setMode(mode.value === 'mongol' ? 'latin' : 'mongol'),
+    toggleEmojiPicker: (anchor?: Element) => ime?.toggleEmojiPicker(anchor),
+    hideKeyboard,
+    toggleKeyboard,
+  };
+}

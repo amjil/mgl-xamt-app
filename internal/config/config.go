@@ -3,61 +3,125 @@ package config
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
+	"time"
+
+	"github.com/google/uuid"
 )
 
 type Config struct {
-	Port                 string
-	DatabaseURL          string
-	SecretKeyBase        string
-	MglIDIssuer          string
-	MglIDClientID        string
-	MglIDClientSecret    string
-	MglIDRedirectURI     string   // OIDC redirect registered on Mgl ID (server bridge)
-	AllowedRedirectURIs  []string // SPA / native callback allow-list
-	AllowedWSOrigins     []string
-	StorageDir           string
-	AllowPrivateWebhooks bool // env: ALLOW_PRIVATE_WEBHOOKS=true
+	Addr           string
+	DatabaseURL    string
+	FrontendURL    string
+	AllowedOrigins []string
+	SessionSecret  string
+	SecureCookie   bool
+
+	// mgl-id OAuth2 / OIDC configuration
+	MglIDBaseURL      string
+	MglIDPublicURL    string
+	MglIDClientID     string
+	MglIDClientSecret string
+	MglIDRedirectURI  string
+	AuthCacheTTL      time.Duration
+
+	// mgl-messaging internal API configuration
+	MessagingInternalURL string
+	MessagingServiceName string
+	MessagingToken       string
+	SystemSenderID       uuid.UUID
+
+	// mgl-event-bus configuration
+	EventBusEnabled   bool
+	EventBusEndpoint  string
+	EventBusUser      string
+	EventBusPassword  string
+	EventBusToken     string
+	EventBusTLSCA     string
+	EventRoutesConfig string
 }
 
-func Load() (*Config, error) {
-	cfg := &Config{
-		Port:                 envOr("PORT", "4002"),
-		DatabaseURL:          os.Getenv("DATABASE_URL"),
-		SecretKeyBase:        os.Getenv("SECRET_KEY_BASE"),
-		MglIDIssuer:          os.Getenv("MGL_ID_ISSUER"),
-		MglIDClientID:        os.Getenv("MGL_ID_CLIENT_ID"),
-		MglIDClientSecret:    os.Getenv("MGL_ID_CLIENT_SECRET"),
-		MglIDRedirectURI:     envOr("MGL_ID_REDIRECT_URI", "http://100.64.0.8:4002/auth/mgl/callback"),
-		AllowedRedirectURIs:  splitCSV(os.Getenv("MGL_ID_CLIENT_REDIRECT_URIS")),
-		AllowedWSOrigins:     splitCSV(os.Getenv("WS_ALLOWED_ORIGINS")),
-		StorageDir:           envOr("STORAGE_DIR", "../priv/uploads"),
-		AllowPrivateWebhooks: strings.EqualFold(strings.TrimSpace(os.Getenv("ALLOW_PRIVATE_WEBHOOKS")), "true"),
+func Load() (Config, error) {
+	sysSender, err := uuid.Parse(getEnv("SYSTEM_SENDER_ID", "00000000-0000-0000-0000-000000000001"))
+	if err != nil {
+		return Config{}, fmt.Errorf("invalid SYSTEM_SENDER_ID: %w", err)
+	}
+
+	mglIDBase := strings.TrimRight(getEnv("MGL_ID_BASE_URL", "http://127.0.0.1:4004"), "/")
+	cfg := Config{
+		Addr:                 getEnv("SERVER_ADDR", ":4002"),
+		DatabaseURL:          strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		FrontendURL:          strings.TrimRight(getEnv("FRONTEND_URL", "http://127.0.0.1:5173"), "/"),
+		AllowedOrigins:       getEnvList("CORS_ALLOWED_ORIGINS", []string{"http://127.0.0.1:5173", "http://localhost:5173"}),
+		SessionSecret:        strings.TrimSpace(os.Getenv("SESSION_SECRET")),
+		SecureCookie:         getEnvBool("SECURE_COOKIE", false),
+		MglIDBaseURL:         mglIDBase,
+		MglIDPublicURL:       strings.TrimRight(getEnv("MGL_ID_PUBLIC_URL", mglIDBase), "/"),
+		MglIDClientID:        strings.TrimSpace(os.Getenv("MGL_ID_CLIENT_ID")),
+		MglIDClientSecret:    strings.TrimSpace(os.Getenv("MGL_ID_CLIENT_SECRET")),
+		MglIDRedirectURI:     strings.TrimSpace(os.Getenv("MGL_ID_REDIRECT_URI")),
+		AuthCacheTTL:         getEnvDuration("AUTH_INTROSPECT_CACHE_TTL", 30*time.Second),
+		MessagingInternalURL: strings.TrimRight(getEnv("MGL_MESSAGING_INTERNAL_URL", "http://127.0.0.1:8080"), "/"),
+		MessagingServiceName: getEnv("MGL_MESSAGING_SERVICE_NAME", "xamt"),
+		MessagingToken:       strings.TrimSpace(os.Getenv("MGL_MESSAGING_SERVICE_TOKEN")),
+		SystemSenderID:       sysSender,
+		EventBusEnabled:      getEnvBool("EVENT_BUS_ENABLED", false),
+		EventBusEndpoint:     getEnv("MGL_EVENT_BUS_ENDPOINT", "nats://127.0.0.1:4222"),
+		EventBusUser:         getEnv("MGL_EVENT_BUS_USER", "xamt"),
+		EventBusPassword:     strings.TrimSpace(os.Getenv("MGL_EVENT_BUS_PASSWORD")),
+		EventBusToken:        strings.TrimSpace(os.Getenv("MGL_EVENT_BUS_TOKEN")),
+		EventBusTLSCA:        strings.TrimSpace(os.Getenv("MGL_EVENT_BUS_TLS_CA")),
+		EventRoutesConfig:    strings.TrimSpace(os.Getenv("EVENT_ROUTES_CONFIG")),
 	}
 
 	if cfg.DatabaseURL == "" {
-		return nil, fmt.Errorf("DATABASE_URL is required")
+		return Config{}, fmt.Errorf("DATABASE_URL is required")
+	}
+	if len(cfg.SessionSecret) < 32 {
+		return Config{}, fmt.Errorf("SESSION_SECRET must be at least 32 characters")
 	}
 	return cfg, nil
 }
 
-func envOr(key, fallback string) string {
+func getEnv(key, fallback string) string {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 		return v
 	}
 	return fallback
 }
 
-func splitCSV(raw string) []string {
-	if strings.TrimSpace(raw) == "" {
-		return nil
-	}
-	parts := strings.Split(raw, ",")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		if trimmed := strings.TrimSpace(p); trimmed != "" {
-			out = append(out, trimmed)
+func getEnvBool(key string, fallback bool) bool {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		if b, err := strconv.ParseBool(v); err == nil {
+			return b
 		}
+	}
+	return fallback
+}
+
+func getEnvDuration(key string, fallback time.Duration) time.Duration {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			return d
+		}
+	}
+	return fallback
+}
+
+func getEnvList(key string, fallback []string) []string {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	var out []string
+	for _, p := range strings.Split(raw, ",") {
+		if t := strings.TrimSpace(p); t != "" {
+			out = append(out, t)
+		}
+	}
+	if len(out) == 0 {
+		return fallback
 	}
 	return out
 }

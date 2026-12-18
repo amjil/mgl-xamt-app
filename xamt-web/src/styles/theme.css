@@ -1,0 +1,1161 @@
+:root {
+  /* mgl-common-ui tokens — minimalist light-blue & indigo Discord palette */
+  --mn-bg: #eef4fb;
+  --mn-surface: #ffffff;
+  --mn-line: rgba(30, 58, 138, 0.09);
+  --mn-line-strong: rgba(30, 58, 138, 0.18);
+  --mn-text: #152238;
+  --mn-muted: #5f7490;
+  --mn-accent: #2563eb;
+  --mn-accent-soft: rgba(37, 99, 235, 0.11);
+  --mn-accent-deep: #1d4ed8;
+  --mn-indigo: #4f46e5;
+  --mn-danger: #dc2626;
+  --mn-success: #16a34a;
+  --mn-radius: 0.75rem;
+  --mn-rail: 4.25rem;
+
+  /* Four-tier tonal depth */
+  --xamt-rail-bg: #e4edf8;
+  --xamt-sidebar-bg: #f0f5fc;
+  --xamt-canvas-bg: #ffffff;
+  --xamt-elevated-bg: #f6f9fe;
+  --xamt-hover-bg: rgba(37, 99, 235, 0.055);
+  --xamt-shadow-sm: 0 2px 8px rgba(15, 35, 70, 0.06);
+  --xamt-shadow-lg: 0 18px 48px rgba(15, 35, 70, 0.16);
+  --xamt-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Dynamic offset occupied by mobile mgl-web-ime keyboard + candidate bar */
+  --xamt-kb-h: 0px;
+
+  /* Synced mgl-web-ime Shadow DOM tokens */
+  --mgl-ime-background: #e4edf8;
+  --mgl-ime-border: #c5d7ee;
+  --mgl-ime-text: #152238;
+  --mgl-ime-key-background: #ffffff;
+  --mgl-ime-key-action: #d6e4f5;
+  --mgl-ime-key-active: #bad4f7;
+  --mgl-ime-candidate-background: #f8fbff;
+  --mgl-ime-accent: #2563eb;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  height: var(--mn-vh);
+  overflow: hidden;
+  background: var(--xamt-rail-bg);
+}
+
+.xamt-shell {
+  width: 100%;
+  height: calc(var(--mn-vh) - var(--xamt-kb-h, 0px));
+  font-synthesis: none;
+  background: var(--xamt-canvas-bg);
+}
+
+.xamt-nav-group {
+  display: flex;
+  flex-direction: row;
+  flex: 0 0 auto;
+  height: 100%;
+}
+
+.xamt-drawer-backdrop,
+.xamt-mobile-rail {
+  display: none;
+}
+
+/* ---------- 1. Discord-style Server Rail ---------- */
+
+.xamt-server-rail {
+  flex: 0 0 var(--mn-rail);
+  width: var(--mn-rail);
+  background: var(--xamt-rail-bg);
+  border-right: 1px solid var(--mn-line);
+  padding:
+    calc(0.75rem + var(--mn-safe-top))
+    0
+    calc(0.75rem + var(--mn-safe-bottom))
+    var(--mn-safe-left);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.xamt-server-slot {
+  position: relative;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+/* Discord left pill indicator */
+.xamt-server-slot::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  width: 4px;
+  height: 0;
+  border-radius: 0 4px 4px 0;
+  background: var(--mn-accent);
+  transition: height 180ms var(--xamt-ease), opacity 180ms ease;
+  opacity: 0;
+}
+
+.xamt-server-slot:hover::before {
+  height: 18px;
+  opacity: 0.65;
+}
+
+.xamt-server-slot.active::before {
+  height: 34px;
+  opacity: 1;
+}
+
+.xamt-server-btn {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  border: 1px solid rgba(30, 58, 138, 0.08);
+  background: var(--mn-surface);
+  color: var(--mn-text);
+  font-family: var(--mn-font-script);
+  font-size: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(15, 35, 70, 0.05);
+  transition:
+    border-radius 200ms var(--xamt-ease),
+    background-color 180ms ease,
+    color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.xamt-server-btn:hover,
+.xamt-server-btn.active {
+  border-radius: 0.9rem;
+}
+
+.xamt-server-btn:hover {
+  background: #dbeafe;
+  color: var(--mn-accent-deep);
+}
+
+.xamt-server-btn.active {
+  background: linear-gradient(145deg, var(--mn-accent), var(--mn-indigo));
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.28);
+}
+
+.xamt-server-btn.utility {
+  color: var(--mn-accent);
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.xamt-server-btn.utility:hover {
+  background: var(--mn-accent);
+  color: #ffffff;
+}
+
+.xamt-rail-divider {
+  width: 2rem;
+  height: 1.5px;
+  border-radius: 2px;
+  background: var(--mn-line-strong);
+  margin: 0.15rem 0;
+}
+
+/* ---------- 2. Channel Sidebar + Bottom User Dock ---------- */
+
+.xamt-channel-rail {
+  flex: 0 0 13.5rem;
+  width: 13.5rem;
+  height: 100%;
+  background: var(--xamt-sidebar-bg);
+  border-right: 1px solid var(--mn-line);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.xamt-server-header {
+  flex: 0 0 auto;
+  min-height: 3.1rem;
+  padding: calc(0.6rem + var(--mn-safe-top)) 0.75rem 0.6rem;
+  border-bottom: 1px solid var(--mn-line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.xamt-server-name {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--mn-text);
+  max-height: 4.5rem;
+  overflow: hidden;
+  line-height: 1.35;
+}
+
+.xamt-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+.xamt-channel-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 0.85rem 0.65rem;
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+  overflow-x: auto;
+  overflow-y: hidden;
+  display: flex;
+  flex-direction: column; /* left -> right in vertical-lr */
+  align-items: stretch;
+  gap: 0.35rem;
+  scrollbar-width: thin;
+}
+
+.xamt-channel-item {
+  border: 0;
+  background: transparent;
+  color: var(--mn-muted);
+  border-radius: 0.6rem;
+  padding: 0.65rem 0.5rem;
+  cursor: pointer;
+  font-family: var(--mn-font-script);
+  font-size: 16.5px;
+  line-height: 1.5;
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+  display: inline-flex;
+  flex-direction: row; /* top -> bottom in vertical-lr */
+  align-items: center;
+  gap: 0.45rem;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.xamt-channel-item:hover {
+  background: rgba(37, 99, 235, 0.08);
+  color: var(--mn-text);
+}
+
+.xamt-channel-item.active {
+  background: #dbeafe;
+  color: var(--mn-accent-deep);
+  box-shadow: inset 0 3px 0 var(--mn-accent);
+}
+
+.xamt-channel-hash {
+  font-family: var(--mn-font-ui);
+  font-size: 13px;
+  font-weight: 700;
+  opacity: 0.55;
+  writing-mode: horizontal-tb;
+}
+
+.xamt-channel-item.active .xamt-channel-hash {
+  opacity: 1;
+  color: var(--mn-accent);
+}
+
+/* Discord-style bottom user dock */
+.xamt-user-dock {
+  flex: 0 0 auto;
+  padding: 0.55rem 0.65rem calc(0.55rem + var(--mn-safe-bottom));
+  border-top: 1px solid var(--mn-line);
+  background: rgba(228, 237, 248, 0.65);
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.xamt-avatar {
+  position: relative;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  color: #ffffff;
+  font-family: var(--mn-font-ui);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  user-select: none;
+  writing-mode: horizontal-tb;
+}
+
+.xamt-avatar-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--xamt-sidebar-bg);
+  background: #94a3b8;
+}
+
+.xamt-avatar-dot.connected {
+  background: var(--mn-success);
+}
+
+.xamt-avatar-dot.connecting,
+.xamt-avatar-dot.reconnecting {
+  background: #f59e0b;
+}
+
+.xamt-user-meta {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.xamt-user-handle {
+  font-family: var(--mn-font-ui);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mn-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xamt-user-state {
+  font-family: var(--mn-font-ui);
+  font-size: 11px;
+  color: var(--mn-muted);
+}
+
+/* ---------- 3. Main Chat Workspace (Top Bar + Timeline + Composer + Members) ---------- */
+
+.xamt-workspace {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--xamt-canvas-bg);
+}
+
+.xamt-topbar {
+  flex: 0 0 3.1rem;
+  height: 3.1rem;
+  padding: 0 0.9rem;
+  border-bottom: 1px solid var(--mn-line);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.xamt-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.xamt-conn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: var(--xamt-elevated-bg);
+  border: 1px solid var(--mn-line);
+  font-family: var(--mn-font-ui);
+  font-size: 12px;
+  color: var(--mn-muted);
+}
+
+.xamt-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #94a3b8;
+}
+
+.xamt-status-dot.connected {
+  background: var(--mn-success);
+}
+
+.xamt-status-dot.connecting,
+.xamt-status-dot.reconnecting {
+  background: #f59e0b;
+}
+
+.xamt-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.xamt-main {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+}
+
+/* ---------- Timeline (.mn-surface, borderless Discord columns) ---------- */
+
+.xamt-timeline {
+  flex: 1 1 0;
+  background: var(--xamt-canvas-bg);
+}
+
+.xamt-timeline-inner {
+  gap: 0.35rem;
+  padding-inline: 1.25rem 1.5rem;
+  padding-block: 1.25rem 2.25rem;
+}
+
+/* Discord-style channel welcome hero at the left start of the vertical stream */
+.xamt-channel-hero {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.5rem 1.35rem 0.5rem 0.4rem;
+  margin-inline-end: 0.25rem;
+  border-block-end: 1px solid var(--mn-line); /* physical right divider in vertical-lr */
+}
+
+.xamt-hero-badge {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #dbeafe, #e0e7ff);
+  color: var(--mn-accent);
+  font-family: var(--mn-font-ui);
+  font-size: 22px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  writing-mode: horizontal-tb;
+}
+
+.xamt-hero-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--mn-text);
+}
+
+.xamt-hero-topic {
+  margin: 0;
+  font-size: 14.5px;
+  color: var(--mn-muted);
+  max-inline-size: 16rem;
+}
+
+/* Borderless message block */
+.xamt-msg-item {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column; /* left -> right: gutter | header | body | media */
+  align-items: flex-start;
+  gap: 0.55rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: 0.65rem;
+  transition: background-color 120ms ease;
+}
+
+.xamt-msg-item:hover {
+  background: var(--xamt-hover-bg);
+}
+
+.xamt-msg-item.is-grouped {
+  padding-block-start: 0.2rem; /* tighter left gap for same-author continuation */
+  margin-block-start: -0.2rem;
+}
+
+.xamt-msg-item.is-mine {
+  background: rgba(37, 99, 235, 0.03);
+}
+
+.xamt-msg-item.is-mine:hover {
+  background: rgba(37, 99, 235, 0.075);
+}
+
+.xamt-msg-gutter {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: row; /* top -> bottom */
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.xamt-msg-header {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: row; /* top -> bottom in vertical-lr */
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.xamt-msg-author {
+  font-size: 15.5px;
+  font-weight: 600;
+  color: var(--mn-text);
+}
+
+.xamt-msg-item.is-mine .xamt-msg-author {
+  color: var(--mn-accent-deep);
+}
+
+.xamt-msg-time {
+  font-family: var(--mn-font-ui);
+  font-size: 11px;
+  color: var(--mn-muted);
+  opacity: 0.78;
+}
+
+.xamt-msg-body {
+  margin: 0;
+  font-size: 17.5px;
+  line-height: 1.8;
+  color: var(--mn-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.xamt-msg-recalled {
+  margin: 0;
+  font-size: 15px;
+  color: var(--mn-muted);
+  opacity: 0.75;
+}
+
+/* Floating hover action toolbar (horizontal-tb) */
+.xamt-msg-actions {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.35rem;
+  z-index: 5;
+  writing-mode: horizontal-tb;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.2rem;
+  border-radius: 0.5rem;
+  background: var(--mn-surface);
+  border: 1px solid var(--mn-line-strong);
+  box-shadow: var(--xamt-shadow-sm);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.xamt-msg-item:hover .xamt-msg-actions,
+.xamt-msg-item:focus-within .xamt-msg-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Distinct Notice Card (external event-bus alerts) */
+.xamt-msg-item.is-notice {
+  background: linear-gradient(160deg, #f4f8ff, #eef4ff);
+  border: 1px solid rgba(37, 99, 235, 0.2);
+  border-block-start: 3.5px solid var(--mn-accent);
+  padding: 0.8rem 0.9rem;
+  margin-block: 0.25rem;
+  box-shadow: var(--xamt-shadow-sm);
+}
+
+.xamt-notice-badge {
+  writing-mode: horizontal-tb;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  background: rgba(79, 70, 229, 0.12);
+  color: var(--mn-indigo);
+  font-family: var(--mn-font-ui);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.xamt-notice-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--mn-text);
+}
+
+.xamt-notice-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.55rem 0.5rem;
+  border-radius: 0.55rem;
+  background: var(--mn-accent);
+  color: #ffffff;
+  text-decoration: none;
+  font-size: 15px;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.22);
+  transition: background-color 140ms ease, transform 140ms ease;
+}
+
+.xamt-notice-link:hover {
+  background: var(--mn-accent-deep);
+  transform: translateY(-1px);
+}
+
+/* Attachments */
+.xamt-att-img {
+  max-inline-size: 15rem;
+  max-block-size: 15rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--mn-line);
+  cursor: zoom-in;
+  object-fit: cover;
+  box-shadow: var(--xamt-shadow-sm);
+  transition: transform 150ms ease;
+}
+
+.xamt-att-img:hover {
+  transform: scale(1.015);
+}
+
+.xamt-att-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.55rem 0.6rem;
+  border-radius: 0.6rem;
+  border: 1px solid var(--mn-line-strong);
+  background: var(--xamt-elevated-bg);
+  color: var(--mn-text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 15px;
+}
+
+.xamt-att-file:hover {
+  border-color: var(--mn-accent);
+  background: #edf4ff;
+}
+
+/* ---------- 4. Floating Vertical Composer (Desktop Right Dock) ---------- */
+
+.xamt-composer {
+  flex: 0 0 8.5rem;
+  width: 8.5rem;
+  height: 100%;
+  padding: 0.75rem calc(0.75rem + var(--mn-safe-right)) calc(0.75rem + var(--mn-safe-bottom)) 0.65rem;
+  border-left: 1px solid var(--mn-line);
+  background: var(--xamt-elevated-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.xamt-composer-box {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 0.85rem;
+  border: 1px solid var(--mn-line-strong);
+  background: var(--mn-surface);
+  box-shadow: inset 0 1px 2px rgba(15, 35, 70, 0.03);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+  overflow: hidden;
+}
+
+.xamt-composer-box:focus-within {
+  border-color: var(--mn-accent);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.xamt-composer-input {
+  flex: 1 1 0;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  block-size: auto;
+  inline-size: auto;
+  resize: none;
+  padding: 0.7rem 0.6rem;
+  font-size: 18px;
+  outline: none;
+}
+
+.xamt-composer-tools {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.35rem;
+}
+
+.xamt-attach-badge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.5rem;
+  background: #dbeafe;
+  color: var(--mn-accent-deep);
+  font-family: var(--mn-font-ui);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* ---------- 5. Optional Right Member Panel (Discord style) ---------- */
+
+.xamt-member-panel {
+  flex: 0 0 12.5rem;
+  width: 12.5rem;
+  height: 100%;
+  border-left: 1px solid var(--mn-line);
+  background: var(--xamt-sidebar-bg);
+  display: flex;
+  flex-direction: column;
+}
+
+.xamt-member-header {
+  padding: 0.7rem 0.85rem;
+  border-bottom: 1px solid var(--mn-line);
+  font-family: var(--mn-font-ui);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mn-muted);
+}
+
+.xamt-member-list {
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.xamt-member-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.4rem 0.5rem;
+  border-radius: 0.55rem;
+}
+
+.xamt-member-row:hover {
+  background: rgba(37, 99, 235, 0.07);
+}
+
+.xamt-role-tag {
+  margin-left: auto;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  font-family: var(--mn-font-ui);
+  font-size: 10px;
+  font-weight: 600;
+  background: #dbeafe;
+  color: var(--mn-accent-deep);
+}
+
+/* ---------- Unified Icon & Action Buttons ---------- */
+
+.xamt-icon-btn {
+  min-width: 2rem;
+  height: 2rem;
+  padding: 0 0.45rem;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--mn-muted);
+  border-radius: 0.5rem;
+  font-family: var(--mn-font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.xamt-icon-btn:hover {
+  background: rgba(37, 99, 235, 0.1);
+  color: var(--mn-text);
+}
+
+.xamt-icon-btn.active {
+  background: #dbeafe;
+  color: var(--mn-accent-deep);
+}
+
+.xamt-icon-btn.bordered {
+  border-color: var(--mn-line-strong);
+  background: var(--mn-surface);
+  color: var(--mn-text);
+}
+
+.xamt-icon-btn.primary {
+  background: var(--mn-accent);
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.25);
+}
+
+.xamt-icon-btn.primary:hover {
+  background: var(--mn-accent-deep);
+  color: #ffffff;
+}
+
+.xamt-icon-btn.danger:hover {
+  background: rgba(220, 38, 38, 0.1);
+  color: var(--mn-danger);
+}
+
+.xamt-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ---------- Modals, Toasts & Login Card ---------- */
+
+.xamt-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10030;
+  background: rgba(15, 28, 52, 0.42);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.xamt-modal {
+  background: var(--mn-surface);
+  border: 1px solid var(--mn-line-strong);
+  border-radius: 1rem;
+  padding: 1.35rem;
+  max-width: 25rem;
+  width: 100%;
+  box-shadow: var(--xamt-shadow-lg);
+}
+
+.xamt-field-input {
+  flex: 1;
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.6rem;
+  border: 1px solid var(--mn-line-strong);
+  background: var(--xamt-elevated-bg);
+  color: var(--mn-text);
+  font-family: var(--mn-font-ui);
+  font-size: 14px;
+  outline: none;
+}
+
+.xamt-field-input:focus {
+  border-color: var(--mn-accent);
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+/* ---------- Mobile Responsive (<= 768px) ---------- */
+
+@media (max-width: 768px) {
+  .xamt-topbar,
+  .xamt-member-panel {
+    display: none;
+  }
+
+  .xamt-mobile-rail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    flex: 0 0 calc(3.1rem + var(--mn-safe-left));
+    width: calc(3.1rem + var(--mn-safe-left));
+    height: 100%;
+    padding:
+      calc(0.55rem + var(--mn-safe-top))
+      0.25rem
+      calc(0.55rem + var(--mn-safe-bottom))
+      calc(0.25rem + var(--mn-safe-left));
+    gap: 0.6rem;
+    background: var(--xamt-sidebar-bg);
+    border-right: 1px solid var(--mn-line);
+    z-index: 20;
+  }
+
+  .xamt-mobile-channel-title {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+    font-size: 15.5px;
+    font-weight: 600;
+    color: var(--mn-text);
+    padding: 0.25rem 0;
+    cursor: pointer;
+  }
+
+  .xamt-nav-group {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 250;
+    height: var(--mn-vh);
+    max-width: min(18rem, 86vw);
+    box-shadow: 12px 0 36px rgba(15, 28, 52, 0.22);
+    transform: translateX(-105%);
+    transition: transform 220ms var(--xamt-ease);
+    pointer-events: none;
+  }
+
+  .xamt-nav-group.is-open {
+    transform: translateX(0);
+    pointer-events: auto;
+  }
+
+  .xamt-drawer-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 240;
+    background: rgba(15, 28, 52, 0.35);
+    backdrop-filter: blur(2px);
+  }
+
+  .xamt-server-rail {
+    flex: 0 0 calc(3.75rem + var(--mn-safe-left));
+    width: calc(3.75rem + var(--mn-safe-left));
+  }
+
+  .xamt-channel-rail {
+    flex: 1 1 auto;
+    width: 12.5rem;
+  }
+
+  .xamt-main {
+    flex-direction: column;
+  }
+
+  .xamt-timeline-inner {
+    padding-inline: calc(0.75rem + var(--mn-safe-top)) 0.85rem;
+    padding-block: 0.85rem 1.25rem;
+  }
+
+  .xamt-composer {
+    flex: 0 0 auto;
+    width: 100%;
+    height: auto;
+    min-height: 5.5rem;
+    max-height: 7rem;
+    border-left: 0;
+    border-top: 1px solid var(--mn-line);
+    flex-direction: row;
+    align-items: stretch;
+    padding:
+      0.45rem
+      calc(0.55rem + var(--mn-safe-right))
+      calc(0.45rem + var(--mn-safe-bottom))
+      0.55rem;
+    gap: 0.45rem;
+  }
+
+  :root.xamt-kb-open .xamt-composer {
+    min-height: 4.5rem;
+    max-height: 5.25rem;
+    padding-bottom: 0.4rem;
+  }
+
+  :root.xamt-kb-open .xamt-mobile-rail {
+    padding-bottom: 0.4rem;
+  }
+
+  .xamt-composer-tools {
+    flex: 0 0 auto;
+    width: 5.25rem;
+    align-content: flex-start;
+  }
+
+  .xamt-icon-btn {
+    min-width: 2.3rem;
+    height: 2.3rem;
+  }
+
+  /* Touch devices: show recall button cleanly without needing hover */
+  @media (hover: none) {
+    .xamt-msg-actions {
+      opacity: 0.85;
+      pointer-events: auto;
+    }
+  }
+}
+
+/* ---------- mongolian-editor integration inside MessageComposer ---------- */
+
+.xamt-composer.has-format-bar {
+  flex: 0 0 13.5rem;
+  width: 13.5rem;
+}
+
+.xamt-rich-host {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.xamt-rich-host .mgl-editor-scope {
+  --mgl-accent: var(--mn-accent);
+  --mgl-border-color: var(--mn-line);
+  --mgl-bg-color: var(--xamt-elevated-bg);
+  --mgl-callout-bg: #eff6ff;
+  --mgl-callout-border: #bfdbfe;
+  --mgl-editor-padding: 0.65rem 0.55rem;
+  --mgl-block-gap: 0.55rem;
+  --mgl-block-indent: 1.25rem;
+  --editor-font-size: 17.5px;
+  --editor-line-height: 1.75;
+  width: 100%;
+  height: 100%;
+}
+
+.xamt-rich-host .mgl-editor-scope .editor-container {
+  max-width: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+/* Hide rich-text toolbar by default to keep Discord minimalism; toggle with Aa button */
+.xamt-rich-host .mgl-editor-scope .toolbar {
+  display: none;
+  padding: 0.35rem 0.45rem;
+  gap: 0.25rem;
+}
+
+.xamt-composer.has-format-bar .xamt-rich-host .mgl-editor-scope .toolbar {
+  display: flex;
+}
+
+/* Keep media uploads unified via mgl-storage (hide editor URL prompt buttons in chat) */
+.xamt-rich-host .mgl-editor-scope .toolbar button[data-block="image"],
+.xamt-rich-host .mgl-editor-scope .toolbar button[data-block="bookmark"] {
+  display: none;
+}
+
+.xamt-rich-host .mgl-editor-scope .toolbar button {
+  min-height: 1.75rem;
+  padding: 0.2rem 0.45rem;
+  font-size: 12px;
+  border-radius: 0.4rem;
+}
+
+.xamt-rich-host .mgl-editor-scope .editor-content {
+  font-family: var(--mn-font-script);
+  color: var(--mn-text);
+}
+
+/* Disable essay first-line indent in chat messages */
+.xamt-rich-host .mgl-editor-scope .editor-content [data-block-type="paragraph"] > .block-content {
+  text-indent: 0;
+}
+
+/* ---------- Rendered rich-text blocks inside MessageTimeline ---------- */
+
+.xamt-rich-render {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  font-family: var(--mn-font-script);
+  font-size: 17.5px;
+  line-height: 1.8;
+  color: var(--mn-text);
+}
+
+.xamt-rich-render .block-content {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.xamt-rich-render .block-children {
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--mn-line);
+}
+
+.xamt-rich-render h1 { font-size: 22px; font-weight: 600; }
+.xamt-rich-render h2 { font-size: 19.5px; font-weight: 600; }
+.xamt-rich-render h3 { font-size: 18px; font-weight: 600; }
+
+.xamt-rich-render blockquote {
+  border-top: 3px solid var(--mn-accent);
+  padding-top: 0.45rem;
+  color: var(--mn-muted);
+}
+
+.xamt-rich-render [data-block-type="callout"] {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 0.55rem;
+  padding: 0.55rem;
+}
+
+.xamt-rich-render [data-block-type="list-item"] > .block-content > .list-marker {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mn-accent);
+  margin-bottom: 6px;
+}
+
+.xamt-rich-render [data-block-type="ordered-list-item"] > .block-content > .list-marker {
+  font-family: var(--mn-font-ui);
+  font-size: 12px;
+  color: var(--mn-muted);
+  margin-bottom: 6px;
+  text-orientation: sideways;
+}
+
+.xamt-rich-render a {
+  color: var(--mn-accent);
+  text-decoration: underline;
+}
+
+@media (max-width: 768px) {
+  .xamt-composer.has-format-bar {
+    flex: 0 0 auto;
+    width: 100%;
+    max-height: 9.5rem;
+  }
+}
