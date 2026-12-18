@@ -3,7 +3,9 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -15,6 +17,8 @@ import (
 	"xamt/internal/channel"
 	"xamt/internal/server"
 )
+
+const maxJSONBodyBytes = 64 << 10
 
 type Server struct {
 	db         *pgxpool.Pool
@@ -101,8 +105,8 @@ func (s *Server) handleCreateServer(w http.ResponseWriter, r *http.Request) {
 		Description string     `json:"description"`
 		IconImageID *uuid.UUID `json:"icon_image_id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json")
+	if err := decodeJSON(w, r, &req, false); err != nil {
+		writeDecodeErr(w, err)
 		return
 	}
 	srv, err := s.serverSvc.Create(r.Context(), uid, req.Name, req.Description, req.IconImageID)
@@ -154,7 +158,10 @@ func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request) {
 		MaxUses    int `json:"max_uses"`
 		TTLSeconds int `json:"ttl_seconds"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	if err := decodeJSON(w, r, &req, true); err != nil {
+		writeDecodeErr(w, err)
+		return
+	}
 	inv, err := s.serverSvc.CreateInvite(r.Context(), uid, serverID, req.MaxUses, time.Duration(req.TTLSeconds)*time.Second)
 	if err != nil {
 		handleErr(w, err)
@@ -199,8 +206,8 @@ func (s *Server) handleCreateChannel(w http.ResponseWriter, r *http.Request) {
 		Name  string `json:"name"`
 		Topic string `json:"topic"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json")
+	if err := decodeJSON(w, r, &req, false); err != nil {
+		writeDecodeErr(w, err)
 		return
 	}
 	ch, err := s.channelSvc.Create(r.Context(), uid, serverID, req.Name, req.Topic)
@@ -250,8 +257,8 @@ func (s *Server) handleBindIntegration(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		EventSubject string `json:"event_subject"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json")
+	if err := decodeJSON(w, r, &req, false); err != nil {
+		writeDecodeErr(w, err)
 		return
 	}
 	integ, err := s.channelSvc.BindEventSubject(r.Context(), uid, channelID, req.EventSubject)
@@ -281,8 +288,12 @@ func (s *Server) handleBatchUsers(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		UserIDs []uuid.UUID `json:"user_ids"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.UserIDs) > 100 {
-		writeErr(w, http.StatusBadRequest, "invalid user_ids")
+	if err := decodeJSON(w, r, &req, false); err != nil {
+		writeDecodeErr(w, err)
+		return
+	}
+	if len(req.UserIDs) > 100 {
+		writeErr(w, http.StatusBadRequest, "too many user_ids")
 		return
 	}
 	if len(req.UserIDs) == 0 {
@@ -313,26 +324,67 @@ func (s *Server) handleBatchUsers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
+func decodeJSON(w http.ResponseWriter, r *http.Request, dst any, allowEmpty bool) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
+	err := json.NewDecoder(r.Body).Decode(dst)
+	if allowEmpty && errors.Is(err, io.EOF) {
+		return nil
+	}
+	return err
+}
+
+func writeDecodeErr(w http.ResponseWriter, err error) {
+	var maxErr *http.MaxBytesError
+	if errors.As(err, &maxErr) {
+		writeErr(w, http.StatusRequestEntityTooLarge, "request body too large")
+		return
+	}
+	writeErr(w, http.StatusBadRequest, "invalid json")
+}
+
 func corsMiddleware(allowed []string) func(http.Handler) http.Handler {
+	exactAllowed := make(map[string]struct{}, len(allowed))
+	for _, a := range allowed {
+		o := strings.TrimRight(strings.TrimSpace(a), "/")
+		if o != "" && o != "*" {
+			exactAllowed[o] = struct{}{}
+		}
+	}
+
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			origin := r.Header.Get("Origin")
-			if origin != "" {
-				w.Header().Add("Vary", "Origin")
-				for _, a := range allowed {
-					if a == "*" || a == origin {
-						w.Header().Set("Access-Control-Allow-Origin", origin)
-						w.Header().Set("Access-Control-Allow-Credentials", "true")
-						break
-					}
+			origin := strings.TrimRight(strings.TrimSpace(r.Header.Get("Origin")), "/")
+			if origin == "" {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			isPreflight := r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != ""
+			w.Header().Add("Vary", "Origin")
+			if isPreflight {
+				w.Header().Add("Vary", "Access-Control-Request-Method")
+				w.Header().Add("Vary", "Access-Control-Request-Headers")
+			}
+
+			if _, ok := exactAllowed[origin]; !ok {
+				if isPreflight {
+					w.WriteHeader(http.StatusForbidden)
+					return
 				}
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+			if isPreflight {
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
 				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
-			}
-			if r.Method == http.MethodOptions {
+				w.Header().Set("Access-Control-Max-Age", "600")
 				w.WriteHeader(http.StatusNoContent)
 				return
 			}
+
 			next.ServeHTTP(w, r)
 		})
 	}

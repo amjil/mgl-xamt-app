@@ -359,7 +359,7 @@ function hasRichFormatting(nodes: EditorBlockNode[]): boolean {
 
 export function useRichComposer(
   hostRef: Ref<HTMLElement | null>,
-  opts: { baseUrl: string; onSend: () => void },
+  opts: { baseUrl: string; initialDisabled?: boolean; onSend: () => void },
 ) {
   const useBuiltinIme = ref(localStorage.getItem(STORAGE_KEY) !== 'false');
   const mode = ref<'mongol' | 'latin'>('mongol');
@@ -367,6 +367,7 @@ export function useRichComposer(
   const keyboardVisible = ref(false);
   const hasContent = ref(false);
 
+  let pendingDisabled = Boolean(opts.initialDisabled);
   let editorApi: MongolianEditorAPI | null = null;
   let editorContentEl: HTMLElement | null = null;
   let ime: MglImeInstance | null = null;
@@ -412,7 +413,7 @@ export function useRichComposer(
   }
 
   function showKeyboard(): void {
-    if (!ime || ime.profile !== 'mobile' || !useBuiltinIme.value) return;
+    if (!ime || ime.profile !== 'mobile' || !useBuiltinIme.value || pendingDisabled) return;
     ime.showKeyboard();
     keyboardVisible.value = true;
     scheduleSyncOffset();
@@ -472,10 +473,9 @@ export function useRichComposer(
   }
 
   function onEditorKeydown(e: KeyboardEvent): void {
-    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+    if (pendingDisabled || e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
 
     if (e.shiftKey) {
-      // Shift+Enter splits into a new paragraph or continues the current list item.
       e.preventDefault();
       e.stopImmediatePropagation();
       ime?.core.dismissComposition();
@@ -495,7 +495,7 @@ export function useRichComposer(
   }
 
   function onEditorFocusIn(): void {
-    if (isMobileProfile.value && useBuiltinIme.value) {
+    if (isMobileProfile.value && useBuiltinIme.value && !pendingDisabled) {
       syncMobileInputMode();
       showKeyboard();
     }
@@ -531,7 +531,11 @@ export function useRichComposer(
   }
 
   function setDisabled(disabled: boolean): void {
-    editorApi?.setReadOnly(disabled);
+    pendingDisabled = Boolean(disabled);
+    editorApi?.setReadOnly(pendingDisabled);
+    if (pendingDisabled) {
+      hideKeyboard();
+    }
   }
 
   onMounted(() => {
@@ -544,6 +548,7 @@ export function useRichComposer(
       trackBlockIds: true,
       showPrintButton: false,
       initialHtml: '<br>',
+      readOnly: pendingDisabled,
       isComposing: () => Boolean(ime?.getState().composing),
       onChange: (nodes) => {
         hasContent.value = collectPlainText(nodes).length > 0;
@@ -567,12 +572,14 @@ export function useRichComposer(
       baseUrl: opts.baseUrl,
       mount: document.body,
       shouldHandle: (ev: Event) => {
-        // Release Enter when not composing a phonetic word so chat Enter-to-send runs.
+        if (pendingDisabled) return false;
         if (ev.type === 'keydown') {
           const ke = ev as KeyboardEvent;
-          if (ke.key === 'Enter' && !ke.shiftKey && !ke.isComposing) {
-            const st = ime?.getState();
-            if (!st?.composing || st.composition.length === 0) return false;
+          if (ke.metaKey || ke.ctrlKey) return false;
+          const st = ime?.getState();
+          const isComposing = Boolean(st?.composing && st.composition.length > 0);
+          if (!isComposing && (ke.key === 'Enter' || ke.key === 'Tab')) {
+            return false;
           }
         }
         return true;

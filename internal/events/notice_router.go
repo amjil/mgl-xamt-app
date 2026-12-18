@@ -13,9 +13,7 @@ import (
 	busclient "github.com/amjil/mgl-event-bus/pkg/client"
 	"github.com/amjil/mgl-event-bus/pkg/consumer"
 	"github.com/amjil/mgl-event-bus/pkg/event"
-	"github.com/amjil/mgl-event-bus/pkg/idempotency"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"xamt/internal/messagingclient"
@@ -118,20 +116,13 @@ func RegisterNoticeRoutes(
 		}
 	}
 
-	idemStore := idempotency.NewStore(pool)
-
 	for stream, rules := range byStream {
 		durableName := "xamt_notice_" + strings.ToLower(stream)
 		streamRules := rules
 
-		handler := idempotency.NewTransactionalHandler(
-			idemStore,
-			durableName,
-			logger,
-			func(ctx context.Context, tx pgx.Tx, evt event.Event) error {
-				return dispatchEventNotices(ctx, tx, evt, streamRules, msgCli, logger)
-			},
-		)
+		handler := consumer.HandlerFunc(func(ctx context.Context, evt event.Event) error {
+			return handleNoticeEvent(ctx, pool, durableName, evt, streamRules, msgCli, logger)
+		})
 
 		if _, err := bus.SubscribeDurable(ctx, consumer.Config{
 			Stream:         stream,
@@ -146,14 +137,30 @@ func RegisterNoticeRoutes(
 	return nil
 }
 
-func dispatchEventNotices(
+// handleNoticeEvent checks idempotency, queries target channels without holding a DB transaction
+// across outbound HTTP calls, sends notices with deterministic client_message_id, then marks consumed.
+func handleNoticeEvent(
 	ctx context.Context,
-	tx pgx.Tx,
+	pool *pgxpool.Pool,
+	durableName string,
 	evt event.Event,
 	rules []compiledRule,
 	msgCli messagingclient.Client,
 	logger *slog.Logger,
 ) error {
+	var alreadyConsumed bool
+	if err := pool.QueryRow(ctx, `
+		SELECT EXISTS(
+			SELECT 1 FROM consumed_events
+			WHERE event_id = $1 AND consumer_name = $2
+		)
+	`, evt.ID, durableName).Scan(&alreadyConsumed); err != nil {
+		return err
+	}
+	if alreadyConsumed {
+		return nil
+	}
+
 	var dataMap map[string]any
 	if err := evt.UnmarshalData(&dataMap); err != nil {
 		return fmt.Errorf("%w: event data must be a JSON object: %v", consumer.ErrPermanent, err)
@@ -165,50 +172,54 @@ func dispatchEventNotices(
 			matched = append(matched, cr)
 		}
 	}
-	if len(matched) == 0 {
-		return nil
-	}
 
-	// Load channels dynamically bound via channel_integrations for this concrete event type.
-	dynamicConvs, err := loadDynamicTargetConversations(ctx, tx, evt.Type)
-	if err != nil {
-		return err
-	}
-
-	for _, cr := range matched {
-		staticConvs, err := resolveStaticChannelConversations(ctx, tx, cr.staticChannels)
+	if len(matched) > 0 {
+		dynamicConvs, err := loadDynamicTargetConversations(ctx, pool, evt.Type)
 		if err != nil {
 			return err
 		}
 
-		// Deduplicate union of static config channels and DB-bound channels.
-		targets := make(map[uuid.UUID]struct{}, len(staticConvs)+len(dynamicConvs))
-		for _, id := range staticConvs {
-			targets[id] = struct{}{}
-		}
-		for _, id := range dynamicConvs {
-			targets[id] = struct{}{}
-		}
-		if len(targets) == 0 {
-			continue
-		}
-
-		content := buildNoticeContent(evt, dataMap, cr.rule)
-		for convID := range targets {
-			clientMsgID := fmt.Sprintf("evt:%s:%s:%s", evt.ID, cr.rule.Name, convID.String())
-			if err := msgCli.SendNotice(ctx, convID, clientMsgID, content); err != nil {
+		for _, cr := range matched {
+			staticConvs, err := resolveStaticChannelConversations(ctx, pool, cr.staticChannels)
+			if err != nil {
 				return err
 			}
-		}
 
-		logger.Info("dispatched event notice to channels",
-			"rule", cr.rule.Name,
-			"event_id", evt.ID,
-			"event_type", evt.Type,
-			"channel_count", len(targets),
-		)
+			// Deduplicate union of static config channels and DB-bound channels.
+			targets := make(map[uuid.UUID]struct{}, len(staticConvs)+len(dynamicConvs))
+			for _, id := range staticConvs {
+				targets[id] = struct{}{}
+			}
+			for _, id := range dynamicConvs {
+				targets[id] = struct{}{}
+			}
+			if len(targets) == 0 {
+				continue
+			}
+
+			content := buildNoticeContent(evt, dataMap, cr.rule)
+			for convID := range targets {
+				clientMsgID := fmt.Sprintf("evt:%s:%s:%s", evt.ID, cr.rule.Name, convID.String())
+				if err := msgCli.SendNotice(ctx, convID, clientMsgID, content); err != nil {
+					return err
+				}
+			}
+
+			logger.Info("dispatched event notice to channels",
+				"rule", cr.rule.Name,
+				"event_id", evt.ID,
+				"event_type", evt.Type,
+				"channel_count", len(targets),
+			)
+		}
 	}
-	return nil
+
+	_, err := pool.Exec(ctx, `
+		INSERT INTO consumed_events (event_id, consumer_name)
+		VALUES ($1, $2)
+		ON CONFLICT (event_id, consumer_name) DO NOTHING
+	`, evt.ID, durableName)
+	return err
 }
 
 func buildNoticeContent(evt event.Event, data map[string]any, rule RouteRule) map[string]any {
@@ -247,8 +258,8 @@ func buildNoticeContent(evt event.Event, data map[string]any, rule RouteRule) ma
 	return content
 }
 
-func loadDynamicTargetConversations(ctx context.Context, tx pgx.Tx, eventType string) ([]uuid.UUID, error) {
-	rows, err := tx.Query(ctx, `
+func loadDynamicTargetConversations(ctx context.Context, pool *pgxpool.Pool, eventType string) ([]uuid.UUID, error) {
+	rows, err := pool.Query(ctx, `
 		SELECT c.messaging_conversation_id
 		FROM channel_integrations ci
 		JOIN channels c ON c.channel_id = ci.channel_id
@@ -271,11 +282,11 @@ func loadDynamicTargetConversations(ctx context.Context, tx pgx.Tx, eventType st
 	return ids, rows.Err()
 }
 
-func resolveStaticChannelConversations(ctx context.Context, tx pgx.Tx, channelIDs []uuid.UUID) ([]uuid.UUID, error) {
+func resolveStaticChannelConversations(ctx context.Context, pool *pgxpool.Pool, channelIDs []uuid.UUID) ([]uuid.UUID, error) {
 	if len(channelIDs) == 0 {
 		return nil, nil
 	}
-	rows, err := tx.Query(ctx, `
+	rows, err := pool.Query(ctx, `
 		SELECT messaging_conversation_id
 		FROM channels
 		WHERE channel_id = ANY($1) AND archived_at IS NULL

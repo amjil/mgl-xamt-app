@@ -10,7 +10,7 @@ const emit = defineEmits<{
   send: [payload: { text: string; html?: string; isRich: boolean; files: File[] }];
 }>();
 
-const IME_BASE = import.meta.env.VITE_IME_BASE_URL || 'http://100.64.0.8:3003';
+const IME_BASE = import.meta.env.VITE_IME_BASE_URL || 'http://127.0.0.1:3003';
 
 const editorHostRef = ref<HTMLElement | null>(null);
 const fileInputRef = ref<HTMLInputElement | null>(null);
@@ -34,6 +34,7 @@ const {
   toggleKeyboard,
 } = useRichComposer(editorHostRef, {
   baseUrl: IME_BASE,
+  initialDisabled: props.disabled,
   onSend: () => void submit(),
 });
 

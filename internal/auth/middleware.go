@@ -12,6 +12,8 @@ import (
 	"github.com/google/uuid"
 )
 
+const maxIntrospectCacheEntries = 10000
+
 type userCtxKey struct{}
 
 type cachedToken struct {
@@ -137,6 +139,16 @@ func (v *Verifier) verify(ctx context.Context, rawToken string) (uuid.UUID, erro
 	}
 	if exp.After(now) {
 		v.mu.Lock()
+		if len(v.cache) >= maxIntrospectCacheEntries {
+			for k, entry := range v.cache {
+				if !now.Before(entry.ExpiresAt) {
+					delete(v.cache, k)
+				}
+			}
+			if len(v.cache) >= maxIntrospectCacheEntries {
+				clear(v.cache)
+			}
+		}
 		v.cache[key] = cachedToken{UserID: uid, ExpiresAt: exp}
 		v.mu.Unlock()
 	}

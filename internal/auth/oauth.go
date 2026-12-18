@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -53,20 +54,31 @@ type SessionResponse struct {
 	ExpiresAt   time.Time   `json:"expires_at"`
 }
 
+type refreshCall struct {
+	done      chan struct{}
+	accessTok string
+	expiresAt time.Time
+	err       error
+}
+
 type OAuthHandler struct {
 	db         *pgxpool.Pool
 	cfg        OAuthConfig
 	encKey     []byte
 	httpClient *http.Client
+
+	refreshMu     sync.Mutex
+	refreshFlight map[string]*refreshCall
 }
 
 func NewOAuthHandler(db *pgxpool.Pool, cfg OAuthConfig) *OAuthHandler {
 	sum := sha256.Sum256([]byte(cfg.SessionSecret))
 	return &OAuthHandler{
-		db:         db,
-		cfg:        cfg,
-		encKey:     sum[:],
-		httpClient: &http.Client{Timeout: 8 * time.Second},
+		db:            db,
+		cfg:           cfg,
+		encKey:        sum[:],
+		httpClient:    &http.Client{Timeout: 8 * time.Second},
+		refreshFlight: make(map[string]*refreshCall),
 	}
 }
 
@@ -219,24 +231,27 @@ func (h *OAuthHandler) HandleSession(w http.ResponseWriter, r *http.Request) {
 
 	accessToken, err := decryptAESGCM(h.encKey, accessEnc)
 	if err != nil {
+		clearCookie(w, SessionCookieName, h.cfg.SecureCookie)
 		http.Error(w, `{"error":"invalid session"}`, http.StatusUnauthorized)
 		return
 	}
 
-	// Refresh silently when fewer than 2 minutes remain.
+	// Coalesce concurrent refreshes for the same session to avoid refresh-token rotation races.
 	if time.Until(accessExp) < 2*time.Minute && refreshEnc != "" {
 		refreshToken, decErr := decryptAESGCM(h.encKey, refreshEnc)
 		if decErr == nil && refreshToken != "" {
-			if newTok, refErr := h.refreshToken(r.Context(), refreshToken); refErr == nil {
-				accessToken = newTok.AccessToken
-				accessExp = newTok.expiresAt()
-				_ = h.updateSessionTokens(r.Context(), sessHash, newTok)
-			} else if time.Now().UTC().After(accessExp) {
-				clearCookie(w, SessionCookieName, h.cfg.SecureCookie)
-				http.Error(w, `{"error":"session expired"}`, http.StatusUnauthorized)
-				return
+			if newAccess, newExp, refErr := h.refreshSessionCoalesced(r.Context(), sessHash, refreshToken); refErr == nil {
+				accessToken = newAccess
+				accessExp = newExp
 			}
 		}
+	}
+
+	// Never return an already-expired access token (e.g. when no refresh token exists or refresh failed).
+	if time.Now().UTC().After(accessExp) {
+		clearCookie(w, SessionCookieName, h.cfg.SecureCookie)
+		http.Error(w, `{"error":"session expired"}`, http.StatusUnauthorized)
+		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -245,6 +260,48 @@ func (h *OAuthHandler) HandleSession(w http.ResponseWriter, r *http.Request) {
 		AccessToken: accessToken,
 		ExpiresAt:   accessExp,
 	})
+}
+
+func (h *OAuthHandler) refreshSessionCoalesced(ctx context.Context, sessHash, refreshToken string) (string, time.Time, error) {
+	h.refreshMu.Lock()
+	if inflight, ok := h.refreshFlight[sessHash]; ok {
+		h.refreshMu.Unlock()
+		select {
+		case <-inflight.done:
+			return inflight.accessTok, inflight.expiresAt, inflight.err
+		case <-ctx.Done():
+			return "", time.Time{}, ctx.Err()
+		}
+	}
+	call := &refreshCall{done: make(chan struct{})}
+	h.refreshFlight[sessHash] = call
+	h.refreshMu.Unlock()
+
+	defer func() {
+		close(call.done)
+		h.refreshMu.Lock()
+		delete(h.refreshFlight, sessHash)
+		h.refreshMu.Unlock()
+	}()
+
+	// Detach from caller cancellation so a rotated refresh token is always persisted to PostgreSQL.
+	bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	tok, err := h.refreshToken(bgCtx, refreshToken)
+	if err != nil {
+		call.err = err
+		return "", time.Time{}, err
+	}
+	exp := tok.expiresAt()
+	if err := h.updateSessionTokens(bgCtx, sessHash, tok); err != nil {
+		call.err = err
+		return "", time.Time{}, err
+	}
+
+	call.accessTok = tok.AccessToken
+	call.expiresAt = exp
+	return call.accessTok, call.expiresAt, nil
 }
 
 func (h *OAuthHandler) HandleLogout(w http.ResponseWriter, r *http.Request) {

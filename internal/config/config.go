@@ -53,7 +53,7 @@ func Load() (Config, error) {
 		Addr:                 getEnv("SERVER_ADDR", ":4002"),
 		DatabaseURL:          strings.TrimSpace(os.Getenv("DATABASE_URL")),
 		FrontendURL:          strings.TrimRight(getEnv("FRONTEND_URL", "http://127.0.0.1:5173"), "/"),
-		AllowedOrigins:       getEnvList("CORS_ALLOWED_ORIGINS", []string{"http://127.0.0.1:5173", "http://localhost:5173"}),
+		AllowedOrigins:       getEnvOriginList("CORS_ALLOWED_ORIGINS", []string{"http://127.0.0.1:5173", "http://localhost:5173"}),
 		SessionSecret:        strings.TrimSpace(os.Getenv("SESSION_SECRET")),
 		SecureCookie:         getEnvBool("SECURE_COOKIE", false),
 		MglIDBaseURL:         mglIDBase,
@@ -80,6 +80,17 @@ func Load() (Config, error) {
 	}
 	if len(cfg.SessionSecret) < 32 {
 		return Config{}, fmt.Errorf("SESSION_SECRET must be at least 32 characters")
+	}
+	if cfg.MglIDClientID == "" || cfg.MglIDClientSecret == "" || cfg.MglIDRedirectURI == "" {
+		return Config{}, fmt.Errorf("MGL_ID_CLIENT_ID, MGL_ID_CLIENT_SECRET, and MGL_ID_REDIRECT_URI are required")
+	}
+	if cfg.MessagingToken == "" {
+		return Config{}, fmt.Errorf("MGL_MESSAGING_SERVICE_TOKEN is required")
+	}
+	for _, origin := range cfg.AllowedOrigins {
+		if origin == "*" {
+			return Config{}, fmt.Errorf("CORS_ALLOWED_ORIGINS must not contain '*' because BFF auth uses credentials")
+		}
 	}
 	return cfg, nil
 }
@@ -109,14 +120,14 @@ func getEnvDuration(key string, fallback time.Duration) time.Duration {
 	return fallback
 }
 
-func getEnvList(key string, fallback []string) []string {
+func getEnvOriginList(key string, fallback []string) []string {
 	raw := strings.TrimSpace(os.Getenv(key))
 	if raw == "" {
 		return fallback
 	}
 	var out []string
 	for _, p := range strings.Split(raw, ",") {
-		if t := strings.TrimSpace(p); t != "" {
+		if t := strings.TrimRight(strings.TrimSpace(p), "/"); t != "" {
 			out = append(out, t)
 		}
 	}

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive } from 'vue';
+import { computed, reactive, watch } from 'vue';
 import { wrapEmoji } from 'mgl-common-ui';
 import type { UIMessage } from '@mgl-messaging';
 import type { UserProfile } from '../api/xamt';
@@ -86,7 +86,7 @@ async function loadThumbnails(): Promise<void> {
   if (isRecalled.value || props.message.delivery_status !== 'sent') return;
   for (const att of props.message.attachments) {
     if (att.attachment_type !== 'image' || !att.attachment_id) continue;
-    if (att.metadata?.unavailable) continue;
+    if (att.metadata?.unavailable || thumbUrls[att.attachment_id]) continue;
     try {
       thumbUrls[att.attachment_id] = await props.resolveAttachmentURL(
         props.message.message_id,
@@ -99,6 +99,19 @@ async function loadThumbnails(): Promise<void> {
   }
 }
 
+watch(
+  () => [
+    props.message.message_id,
+    props.message.delivery_status,
+    props.message.deleted_at,
+    props.message.attachments.map((a) => `${a.attachment_id ?? ''}:${a.metadata?.unavailable ? 1 : 0}`).join(','),
+  ],
+  () => {
+    void loadThumbnails();
+  },
+  { immediate: true },
+);
+
 async function openImage(attId?: string): Promise<void> {
   if (!attId) return;
   const url = await props.resolveAttachmentURL(props.message.message_id, attId, 'medium');
@@ -110,10 +123,6 @@ async function downloadFile(attId?: string): Promise<void> {
   const url = await props.resolveAttachmentURL(props.message.message_id, attId);
   window.open(url, '_blank', 'noopener,noreferrer');
 }
-
-onMounted(() => {
-  void loadThumbnails();
-});
 </script>
 
 <template>
