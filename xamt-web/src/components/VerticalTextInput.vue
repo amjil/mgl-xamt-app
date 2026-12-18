@@ -7,6 +7,37 @@ const STORAGE_KEY = 'xamt_use_builtin_ime';
 const IME_BASE = import.meta.env.VITE_IME_BASE_URL || 'http://127.0.0.1:3003';
 const IME_BAR_HEIGHT = 34;
 
+interface MglImeLike {
+  profile: 'desktop' | 'mobile';
+  keyboardEl?: HTMLElement & { visible?: boolean };
+  candidatesEl?: HTMLElement & { visible?: boolean };
+  core?: {
+    dismissComposition?: () => void;
+    cancelComposition?: () => void;
+  };
+  enable: () => void;
+  disable: () => void;
+  setMode: (mode: 'mongol' | 'latin') => void;
+  setKeyboardMode: (mode: 'auto' | 'system' | 'virtual') => void;
+  showKeyboard: () => void;
+  hideKeyboard: () => void;
+  syncMobileChrome: () => void;
+  getState: () => {
+    composing?: boolean;
+    composition?: string;
+  };
+  on: (event: string, fn: (detail: any) => void) => () => void;
+  destroy: () => void;
+}
+
+interface ActiveImeEntry {
+  id: number;
+  teardown: () => void;
+}
+
+let nextInstanceId = 1;
+let activeImeEntry: ActiveImeEntry | null = null;
+
 const props = defineProps<{
   modelValue: string;
   placeholder?: string;
@@ -20,94 +51,254 @@ const emit = defineEmits<{
   submit: [];
 }>();
 
+const instanceId = nextInstanceId++;
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
 const useBuiltinIme = ref(localStorage.getItem(STORAGE_KEY) !== 'false');
 const keyboardVisible = ref(false);
-let ime: MglIME | null = null;
+const isFocused = ref(false);
+
+let ime: MglImeLike | null = null;
 let overlayObserver: ResizeObserver | null = null;
+let unsubMode: (() => void) | null = null;
+let unsubCommit: (() => void) | null = null;
+let unsubState: (() => void) | null = null;
+let shiftDownAt = 0;
+let shiftChorded = false;
+
+function dismissComposition(): void {
+  const c = ime?.core;
+  if (typeof c?.dismissComposition === 'function') {
+    c.dismissComposition();
+  } else {
+    c?.cancelComposition?.();
+  }
+}
+
+function normalizeValue(raw: string): string {
+  return props.multiline ? raw : raw.replace(/[\r\n]+/g, ' ');
+}
+
+function emitSyncFromElement(): void {
+  if (!isFocused.value) return;
+  const el = textareaRef.value;
+  if (!el) return;
+  const next = normalizeValue(el.value);
+  if (!props.multiline && el.value !== next) {
+    el.value = next;
+  }
+  if (next !== props.modelValue) {
+    emit('update:modelValue', next);
+  }
+}
+
+function clearRootKeyboardVars(): void {
+  const root = document.documentElement;
+  root.style.setProperty('--xamt-ime-kb-raw', '0px');
+  root.style.setProperty('--xamt-kb-h', '0px');
+  root.classList.remove('xamt-kb-open');
+}
 
 function syncModalKeyboardOffset(): void {
   const root = document.documentElement;
-  const visible = Boolean(ime && ime.profile === 'mobile' && useBuiltinIme.value && ime.keyboardEl?.visible);
+  const visible = Boolean(
+    isFocused.value &&
+      ime &&
+      ime.profile === 'mobile' &&
+      useBuiltinIme.value &&
+      ime.keyboardEl?.visible,
+  );
   keyboardVisible.value = visible;
   if (!visible || !ime) {
-    root.style.setProperty('--xamt-ime-kb-raw', '0px');
-    root.style.setProperty('--xamt-kb-h', '0px');
-    root.classList.remove('xamt-kb-open');
+    if (activeImeEntry?.id === instanceId) {
+      clearRootKeyboardVars();
+    }
     return;
   }
+
   const kbH = ime.keyboardEl?.offsetHeight || 280;
   if (ime.candidatesEl) {
     const targetBottom = `${kbH + IME_BAR_HEIGHT + 6}px`;
     if (ime.candidatesEl.style.bottom !== targetBottom) {
       ime.candidatesEl.style.bottom = targetBottom;
     }
+    ime.candidatesEl.style.zIndex = '10015';
   }
-  const candH = ime.candidatesEl?.visible ? ime.candidatesEl.offsetHeight : 0;
-  const total = kbH + IME_BAR_HEIGHT + (candH > 0 ? candH + 12 : 0);
+
   root.style.setProperty('--xamt-ime-kb-raw', `${kbH}px`);
-  root.style.setProperty('--xamt-kb-h', `${total}px`);
+  root.style.setProperty('--xamt-kb-h', `${kbH + IME_BAR_HEIGHT}px`);
   root.classList.add('xamt-kb-open');
 }
 
-function hideModalKeyboard(): void {
-  const c = (ime as { core?: { dismissComposition?: () => void; cancelComposition?: () => void } } | null)?.core;
-  if (typeof c?.dismissComposition === 'function') {
-    c.dismissComposition();
-  } else {
-    c?.cancelComposition?.();
+function destroyImeInstance(): void {
+  unsubMode?.();
+  unsubCommit?.();
+  unsubState?.();
+  unsubMode = null;
+  unsubCommit = null;
+  unsubState = null;
+
+  ime?.keyboardEl?.removeEventListener('mgl-ime-keyboard-show', syncModalKeyboardOffset);
+  ime?.keyboardEl?.removeEventListener('mgl-ime-keyboard-hide', syncModalKeyboardOffset);
+  overlayObserver?.disconnect();
+  overlayObserver = null;
+
+  if (ime) {
+    dismissComposition();
+    ime.hideKeyboard();
+    if (ime.candidatesEl) {
+      ime.candidatesEl.visible = false;
+    }
+    ime.destroy();
+    ime = null;
   }
-  ime?.hideKeyboard();
-  textareaRef.value?.blur();
-  syncModalKeyboardOffset();
+  keyboardVisible.value = false;
 }
 
-function applyImePref(): void {
-  if (!ime) return;
-  if (useBuiltinIme.value) {
+function releaseOwnership(): void {
+  destroyImeInstance();
+  if (activeImeEntry?.id === instanceId) {
+    activeImeEntry = null;
+    clearRootKeyboardVars();
+  }
+}
+
+function mountImeForThisInput(): void {
+  const el = textareaRef.value;
+  if (!el || props.disabled || !useBuiltinIme.value) return;
+
+  if (activeImeEntry && activeImeEntry.id !== instanceId) {
+    activeImeEntry.teardown();
+    activeImeEntry = null;
+  }
+
+  destroyImeInstance();
+
+  try {
+    ime = new MglIME({
+      target: el,
+      profile: 'auto',
+      keyboard: 'auto',
+      baseUrl: IME_BASE,
+      mount: document.body,
+    }) as unknown as MglImeLike;
+
+    activeImeEntry = { id: instanceId, teardown: releaseOwnership };
+
+    unsubMode = ime.on('mgl-ime-mode-change', () => {
+      emitSyncFromElement();
+    });
+    unsubCommit = ime.on('mgl-ime-commit', () => {
+      requestAnimationFrame(emitSyncFromElement);
+    });
+
     ime.enable();
     ime.setKeyboardMode('auto');
-  } else {
-    ime.disable();
-    ime.setKeyboardMode('system');
+
+    if (ime.profile === 'mobile') {
+      unsubState = ime.on('state', syncModalKeyboardOffset);
+      ime.keyboardEl?.addEventListener('mgl-ime-keyboard-show', syncModalKeyboardOffset);
+      ime.keyboardEl?.addEventListener('mgl-ime-keyboard-hide', syncModalKeyboardOffset);
+      if (typeof ResizeObserver !== 'undefined' && ime.keyboardEl) {
+        overlayObserver = new ResizeObserver(syncModalKeyboardOffset);
+        overlayObserver.observe(ime.keyboardEl);
+      }
+      ime.showKeyboard();
+      requestAnimationFrame(() => {
+        ime?.syncMobileChrome();
+        syncModalKeyboardOffset();
+      });
+    } else {
+      ime.hideKeyboard();
+    }
+  } catch (err) {
+    console.error('[VerticalTextInput] MglIME init failed:', err);
+    releaseOwnership();
   }
-  syncModalKeyboardOffset();
 }
 
 function toggleIme(): void {
   useBuiltinIme.value = !useBuiltinIme.value;
   localStorage.setItem(STORAGE_KEY, String(useBuiltinIme.value));
-  applyImePref();
-}
-
-function onKeydown(e: KeyboardEvent): void {
-  if (props.multiline || e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
-  const st = ime?.getState();
-  if (useBuiltinIme.value && st?.composing && st.composition.length > 0) return;
-  e.preventDefault();
-  e.stopImmediatePropagation();
-  const c = (ime as { core?: { dismissComposition?: () => void; cancelComposition?: () => void } } | null)?.core;
-  if (typeof c?.dismissComposition === 'function') {
-    c.dismissComposition();
+  if (useBuiltinIme.value) {
+    if (isFocused.value) mountImeForThisInput();
   } else {
-    c?.cancelComposition?.();
+    releaseOwnership();
   }
-  emit('submit');
 }
 
-function onInput(e: Event): void {
-  const val = (e.target as HTMLTextAreaElement).value;
-  emit('update:modelValue', props.multiline ? val : val.replace(/[\r\n]+/g, ' '));
+function hideModalKeyboard(): void {
+  releaseOwnership();
+  textareaRef.value?.blur();
+}
+
+function onPointerDown(): void {
+  if (props.disabled) return;
+  isFocused.value = true;
+  if (useBuiltinIme.value && (!ime || activeImeEntry?.id !== instanceId)) {
+    mountImeForThisInput();
+  }
 }
 
 function onFocus(): void {
-  if (ime?.profile === 'mobile' && useBuiltinIme.value) {
-    ime.showKeyboard();
-    requestAnimationFrame(() => {
-      ime?.syncMobileChrome();
-      syncModalKeyboardOffset();
-    });
+  if (props.disabled) return;
+  isFocused.value = true;
+  if (useBuiltinIme.value && (!ime || activeImeEntry?.id !== instanceId)) {
+    mountImeForThisInput();
   }
+}
+
+function onBlur(): void {
+  // Delay slightly so tapping mgl-keyboard / MobileImeBar keeps the active owner.
+  window.setTimeout(() => {
+    const active = document.activeElement;
+    const stillInside =
+      active === textareaRef.value ||
+      Boolean(active?.closest?.('mgl-keyboard, mgl-candidates, .xamt-ime-bar'));
+    if (stillInside) return;
+    isFocused.value = false;
+    releaseOwnership();
+  }, 80);
+}
+
+function onKeydown(e: KeyboardEvent): void {
+  if (!isFocused.value) return;
+  if (ime?.profile !== 'mobile' && !props.disabled) {
+    if (e.key === 'Shift' && !e.repeat) {
+      shiftDownAt = performance.now();
+      shiftChorded = false;
+    } else if (shiftDownAt > 0) {
+      shiftChorded = true;
+    }
+  }
+
+  if (props.multiline || e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) {
+    return;
+  }
+  const st = ime?.getState();
+  if (useBuiltinIme.value && st?.composing && (st.composition?.length ?? 0) > 0) {
+    return;
+  }
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  emitSyncFromElement();
+  dismissComposition();
+  emit('submit');
+}
+
+function onKeyup(e: KeyboardEvent): void {
+  if (!isFocused.value || ime?.profile === 'mobile' || props.disabled) return;
+  if (e.key !== 'Shift') return;
+  const elapsed = performance.now() - shiftDownAt;
+  const wasTap = shiftDownAt > 0 && !shiftChorded && elapsed < 300;
+  shiftDownAt = 0;
+  shiftChorded = false;
+  if (wasTap && !useBuiltinIme.value) {
+    toggleIme();
+  }
+}
+
+function onInput(): void {
+  emitSyncFromElement();
 }
 
 watch(
@@ -123,52 +314,35 @@ onMounted(() => {
   const el = textareaRef.value;
   if (!el) return;
   el.value = props.modelValue;
-  el.addEventListener('keydown', onKeydown, true);
+  el.addEventListener('pointerdown', onPointerDown);
   el.addEventListener('focus', onFocus);
+  el.addEventListener('blur', onBlur);
+  el.addEventListener('keydown', onKeydown, true);
+  el.addEventListener('keyup', onKeyup, true);
+  el.addEventListener('input', onInput);
 
-  try {
-    ime = new MglIME({
-      target: el,
-      profile: 'auto',
-      keyboard: useBuiltinIme.value ? 'auto' : 'system',
-      baseUrl: IME_BASE,
-      mount: document.body,
-    });
-
-    if (ime.profile === 'mobile') {
-      ime.hideKeyboard();
-      ime.on('state', syncModalKeyboardOffset);
-      ime.keyboardEl?.addEventListener('mgl-ime-keyboard-show', syncModalKeyboardOffset);
-      ime.keyboardEl?.addEventListener('mgl-ime-keyboard-hide', syncModalKeyboardOffset);
-      if (typeof ResizeObserver !== 'undefined') {
-        overlayObserver = new ResizeObserver(syncModalKeyboardOffset);
-        if (ime.keyboardEl) overlayObserver.observe(ime.keyboardEl);
-        if (ime.candidatesEl) overlayObserver.observe(ime.candidatesEl);
-      }
+  if (props.autofocus && !props.disabled) {
+    const isTouchMobile =
+      typeof window !== 'undefined' &&
+      /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(
+        navigator.userAgent,
+      );
+    if (!isTouchMobile) {
+      el.focus();
     }
-
-    applyImePref();
-  } catch (err) {
-    console.error('[VerticalTextInput] MglIME init failed:', err);
-    ime = null;
-  }
-
-  if (props.autofocus && ime?.profile !== 'mobile') {
-    el.focus();
   }
 });
 
 onBeforeUnmount(() => {
-  textareaRef.value?.removeEventListener('keydown', onKeydown, true);
-  textareaRef.value?.removeEventListener('focus', onFocus);
-  ime?.keyboardEl?.removeEventListener('mgl-ime-keyboard-show', syncModalKeyboardOffset);
-  ime?.keyboardEl?.removeEventListener('mgl-ime-keyboard-hide', syncModalKeyboardOffset);
-  overlayObserver?.disconnect();
-  ime?.destroy();
-  ime = null;
-  document.documentElement.style.setProperty('--xamt-ime-kb-raw', '0px');
-  document.documentElement.style.setProperty('--xamt-kb-h', '0px');
-  document.documentElement.classList.remove('xamt-kb-open');
+  const el = textareaRef.value;
+  el?.removeEventListener('pointerdown', onPointerDown);
+  el?.removeEventListener('focus', onFocus);
+  el?.removeEventListener('blur', onBlur);
+  el?.removeEventListener('keydown', onKeydown, true);
+  el?.removeEventListener('keyup', onKeyup, true);
+  el?.removeEventListener('input', onInput);
+  isFocused.value = false;
+  releaseOwnership();
 });
 </script>
 
@@ -181,7 +355,6 @@ onBeforeUnmount(() => {
       :disabled="disabled"
       :placeholder="placeholder"
       spellcheck="false"
-      @input="onInput"
     />
     <button
       type="button"
@@ -190,9 +363,14 @@ onBeforeUnmount(() => {
       title="Switch built-in / system IME"
       @click="toggleIme"
     >
-      {{ useBuiltinIme ? 'IME' : 'SYS' }}
+      {{ useBuiltinIme ? 'ᠮ' : 'SYS' }}
     </button>
-  </div>
 
-  <MobileImeBar :visible="keyboardVisible" @close="hideModalKeyboard" />
+    <MobileImeBar
+      :visible="isFocused && keyboardVisible && useBuiltinIme"
+      :use-builtin-ime="useBuiltinIme"
+      @toggle-ime="toggleIme"
+      @close="hideModalKeyboard"
+    />
+  </div>
 </template>

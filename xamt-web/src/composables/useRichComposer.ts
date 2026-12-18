@@ -416,19 +416,18 @@ export function useRichComposer(
       return;
     }
 
-    // Lift mobile candidate bar cleanly above the 34px IME top bar.
+    // Float candidate bar over page content right above the 34px IME bar;
+    // do NOT add candidate height into --xamt-kb-h so layout never jumps.
     if (ime.candidatesEl) {
       const targetBottom = `${kbH + IME_BAR_HEIGHT + 6}px`;
       if (ime.candidatesEl.style.bottom !== targetBottom) {
         ime.candidatesEl.style.bottom = targetBottom;
       }
+      ime.candidatesEl.style.zIndex = '10015';
     }
 
-    const candH = ime.candidatesEl?.visible ? ime.candidatesEl.offsetHeight : 0;
-    const total = kbH + IME_BAR_HEIGHT + (candH > 0 ? candH + 12 : 0);
-
     root.style.setProperty('--xamt-ime-kb-raw', `${kbH}px`);
-    root.style.setProperty('--xamt-kb-h', `${total}px`);
+    root.style.setProperty('--xamt-kb-h', `${kbH + IME_BAR_HEIGHT}px`);
     root.classList.add('xamt-kb-open');
   }
 
@@ -501,6 +500,36 @@ export function useRichComposer(
     useBuiltinIme.value = !useBuiltinIme.value;
     localStorage.setItem(STORAGE_KEY, String(useBuiltinIme.value));
     applyPreference();
+  }
+
+  let shiftDownAt = 0;
+  let shiftChorded = false;
+
+  function onDesktopShiftKeydown(e: KeyboardEvent): void {
+    if (isMobileProfile.value || pendingDisabled) return;
+    if (e.key === 'Shift' && !e.repeat) {
+      shiftDownAt = performance.now();
+      shiftChorded = false;
+    } else if (shiftDownAt > 0) {
+      shiftChorded = true;
+    }
+  }
+
+  function onDesktopShiftKeyup(e: KeyboardEvent): void {
+    if (isMobileProfile.value || pendingDisabled) return;
+    if (e.key !== 'Shift') return;
+    const elapsed = performance.now() - shiftDownAt;
+    const wasTap = shiftDownAt > 0 && !shiftChorded && elapsed < 300;
+    shiftDownAt = 0;
+    shiftChorded = false;
+    if (!wasTap) return;
+
+    // When built-in IME is off, a clean Shift tap restores it; when on, MglIME handles MN/LAT.
+    if (!useBuiltinIme.value) {
+      useBuiltinIme.value = true;
+      localStorage.setItem(STORAGE_KEY, 'true');
+      applyPreference();
+    }
   }
 
   function onGlobalKeydown(e: KeyboardEvent): void {
@@ -619,6 +648,8 @@ export function useRichComposer(
     editorContentEl.addEventListener('input', syncHasContent);
     editorContentEl.addEventListener('paste', onEditorPaste, true);
     window.addEventListener('keydown', onGlobalKeydown, true);
+    window.addEventListener('keydown', onDesktopShiftKeydown, true);
+    window.addEventListener('keyup', onDesktopShiftKeyup, true);
 
     const adapter = createBlockScopedAdapter(editorContentEl, editorApi);
     ime = new MglIME({
@@ -658,12 +689,11 @@ export function useRichComposer(
     ime.keyboardEl?.addEventListener('mgl-ime-keyboard-show', onKbShow);
     ime.keyboardEl?.addEventListener('mgl-ime-keyboard-hide', onKbHide);
 
-    if (typeof ResizeObserver !== 'undefined') {
+    if (typeof ResizeObserver !== 'undefined' && ime.keyboardEl) {
       overlayObserver = new ResizeObserver(() => {
         if (isMobileProfile.value && keyboardVisible.value) syncKeyboardOffset();
       });
-      if (ime.keyboardEl) overlayObserver.observe(ime.keyboardEl);
-      if (ime.candidatesEl) overlayObserver.observe(ime.candidatesEl);
+      overlayObserver.observe(ime.keyboardEl);
     }
 
     blockAttrObserver = new MutationObserver(() => syncMobileInputMode());
@@ -689,6 +719,8 @@ export function useRichComposer(
     editorContentEl?.removeEventListener('input', syncHasContent);
     editorContentEl?.removeEventListener('paste', onEditorPaste, true);
     window.removeEventListener('keydown', onGlobalKeydown, true);
+    window.removeEventListener('keydown', onDesktopShiftKeydown, true);
+    window.removeEventListener('keyup', onDesktopShiftKeyup, true);
     ime?.keyboardEl?.removeEventListener('mgl-ime-keyboard-show', onKbShow);
     ime?.keyboardEl?.removeEventListener('mgl-ime-keyboard-hide', onKbHide);
     overlayObserver?.disconnect();

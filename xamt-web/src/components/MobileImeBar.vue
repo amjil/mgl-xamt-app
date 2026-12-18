@@ -1,9 +1,11 @@
 <script setup lang="ts">
 defineProps<{
   visible: boolean;
+  useBuiltinIme: boolean;
 }>();
 
 const emit = defineEmits<{
+  toggleIme: [];
   close: [];
 }>();
 </script>
@@ -17,6 +19,17 @@ const emit = defineEmits<{
       aria-label="Keyboard toolbar"
       @pointerdown.prevent
     >
+      <button
+        type="button"
+        class="xamt-ime-bar__toggle"
+        :class="{ 'is-active': useBuiltinIme }"
+        :title="useBuiltinIme ? 'Switch to system IME' : 'Switch to built-in Mongolian IME'"
+        @pointerdown.prevent
+        @click="emit('toggleIme')"
+      >
+        {{ useBuiltinIme ? 'MN' : 'SYS' }}
+      </button>
+
       <button
         type="button"
         class="xamt-ime-bar__close"

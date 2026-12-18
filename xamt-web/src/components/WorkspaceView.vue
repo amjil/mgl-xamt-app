@@ -210,29 +210,31 @@ async function openIntegrationsModal(): Promise<void> {
 async function submitModal(): Promise<void> {
   const val = primaryField.value.trim();
   if (!val || modalBusy.value) return;
+  composerRef.value?.hideKeyboard();
 
+  const mode = modalMode.value;
   modalBusy.value = true;
   modalError.value = '';
   try {
-    if (modalMode.value === 'createServer') {
+    if (mode === 'createServer') {
       await ws.createServer(val, secondaryField.value.trim());
-      modalMode.value = '';
-    } else if (modalMode.value === 'editServer' && ws.activeServer.value) {
+      if (modalMode.value === 'createServer') modalMode.value = '';
+    } else if (mode === 'editServer' && ws.activeServer.value) {
       await ws.updateServer(ws.activeServer.value.server_id, val, secondaryField.value.trim());
-      modalMode.value = '';
-    } else if (modalMode.value === 'joinServer') {
+      if (modalMode.value === 'editServer') modalMode.value = '';
+    } else if (mode === 'joinServer') {
       const code = val.includes('invite=')
         ? new URL(val, window.location.origin).searchParams.get('invite') || val
         : val;
       await ws.joinServer(code);
-      modalMode.value = '';
-    } else if (modalMode.value === 'createChannel') {
+      if (modalMode.value === 'joinServer') modalMode.value = '';
+    } else if (mode === 'createChannel') {
       await ws.createChannel(val, secondaryField.value.trim());
-      modalMode.value = '';
-    } else if (modalMode.value === 'editChannel' && editingChannel.value) {
+      if (modalMode.value === 'createChannel') modalMode.value = '';
+    } else if (mode === 'editChannel' && editingChannel.value) {
       await ws.updateChannel(editingChannel.value.channel_id, val, secondaryField.value.trim());
-      modalMode.value = '';
-    } else if (modalMode.value === 'integrations' && ws.activeChannelId.value) {
+      if (modalMode.value === 'editChannel') modalMode.value = '';
+    } else if (mode === 'integrations' && ws.activeChannelId.value) {
       const created = await ws.api.bindEventSubject(ws.activeChannelId.value, val);
       integrations.value = [
         ...integrations.value.filter((i) => i.integration_id !== created.integration_id),
@@ -538,24 +540,40 @@ function isMongolianModal(mode: ModalKind): boolean {
     </div>
   </div>
 
-  <!-- Modals -->
+  <!-- Modals: right-side full-height vertical-lr sheet -->
   <Teleport to="body">
-    <div v-if="modalMode" class="mn-overlay xamt-modal-backdrop" @click.self="modalMode = ''">
-      <div class="xamt-modal" :class="{ 'is-vertical-form': isMongolianModal(modalMode) }">
-        <h3 style="margin: 0 0 0.85rem; font-size: 15px; color: var(--mn-text);">
-          {{
-            modalMode === 'createServer' ? 'Create Server' :
-            modalMode === 'editServer' ? 'Server Settings' :
-            modalMode === 'joinServer' ? 'Join Server' :
-            modalMode === 'createChannel' ? 'Create Channel' :
-            modalMode === 'editChannel' ? 'Channel Settings' :
-            'Bind Event Subject'
-          }}
-        </h3>
+    <div
+      v-if="modalMode"
+      class="mn-overlay xamt-modal-backdrop xamt-sheet-backdrop"
+      @click.self="modalMode = ''"
+    >
+      <div
+        class="xamt-sheet-panel"
+        :class="{ 'is-vertical-form': isMongolianModal(modalMode) }"
+        role="dialog"
+        aria-modal="true"
+      >
+        <!-- Leftmost column: vertical title -->
+        <header class="xamt-sheet-title-col">
+          <h3 class="xamt-sheet-title mn-text">
+            {{
+              modalMode === 'createServer' ? 'ᠰᠧᠷᠸᠧᠷ ᠦᠦᠰᠬᠡᠬᠦ' :
+              modalMode === 'editServer' ? 'ᠰᠧᠷᠸᠧᠷ ᠲᠣᠬᠢᠷᠠᠭᠤᠯᠬᠤ' :
+              modalMode === 'joinServer' ? 'ᠤᠷᠢᠯᠭ᠎ᠠ ᠪᠠᠷ ᠣᠷᠣᠬᠤ' :
+              modalMode === 'createChannel' ? 'ᠰᠤᠪᠠᠭ ᠦᠦᠰᠬᠡᠬᠦ' :
+              modalMode === 'editChannel' ? 'ᠰᠤᠪᠠᠭ ᠲᠣᠬᠢᠷᠠᠭᠤᠯᠬᠤ' :
+              'ᠡᠸᠡᠨᠲ ᠬᠣᠯᠪᠣᠬᠤ'
+            }}
+          </h3>
+        </header>
 
-        <!-- Native Traditional Mongolian vertical-lr form for Server & Channel names/topics -->
-        <form v-if="isMongolianModal(modalMode)" class="xamt-vform" @submit.prevent="submitModal">
-          <div class="xamt-vform-columns">
+        <!-- Native Traditional Mongolian vertical-lr form -->
+        <form
+          v-if="isMongolianModal(modalMode)"
+          class="xamt-sheet-form"
+          @submit.prevent="submitModal"
+        >
+          <div class="xamt-sheet-fields" data-mn-scroll-x>
             <div class="xamt-vform-col">
               <label class="xamt-vform-label mn-text">ᠨᠡᠷ᠎ᠡ</label>
               <VerticalTextInput
@@ -578,43 +596,58 @@ function isMongolianModal(mode: ModalKind): boolean {
                 placeholder="ᠲᠠᠢᠯᠪᠤᠷᠢ…"
               />
             </div>
+
+            <p v-if="modalError" class="xamt-sheet-error mn-text">
+              {{ modalError }}
+            </p>
           </div>
 
-          <p v-if="modalError" style="margin: 0; font-size: 12.5px; color: var(--mn-danger);">
-            {{ modalError }}
-          </p>
+          <!-- Rightmost column: stacked vertical action buttons (top -> bottom) -->
+          <div class="xamt-sheet-actions">
+            <button
+              type="submit"
+              class="xamt-sheet-btn primary mn-text"
+              :disabled="modalBusy || !primaryField.trim()"
+            >
+              ᠬᠠᠳᠠᠭᠠᠯᠠᠬᠤ
+            </button>
 
-          <div class="xamt-modal-footer">
+            <button
+              type="button"
+              class="xamt-sheet-btn mn-text"
+              @click="modalMode = ''"
+            >
+              ᠪᠣᠯᠢᠬᠤ
+            </button>
+
             <button
               v-if="modalMode === 'editChannel'"
               type="button"
-              class="xamt-icon-btn danger bordered"
+              class="xamt-sheet-btn danger mn-text"
               :disabled="modalBusy"
               @click="handleDeleteChannel"
             >
-              Archive Channel
+              ᠬᠠᠳᠠᠭᠠᠯᠠᠵᠤ ᠬᠠᠭᠠᠬᠤ
             </button>
             <button
               v-else-if="modalMode === 'editServer' && ws.activeServer.value?.my_role === 'owner'"
               type="button"
-              class="xamt-icon-btn danger bordered"
+              class="xamt-sheet-btn danger mn-text"
               :disabled="modalBusy"
               @click="handleArchiveServer"
             >
-              Archive Server
+              ᠬᠠᠳᠠᠭᠠᠯᠠᠵᠤ ᠬᠠᠭᠠᠬᠤ
             </button>
-            <div style="margin-left: auto; display: flex; gap: 0.45rem;">
-              <button type="button" class="xamt-icon-btn bordered" @click="modalMode = ''">Cancel</button>
-              <button type="submit" class="xamt-icon-btn primary" style="padding: 0 1rem;" :disabled="modalBusy || !primaryField.trim()">
-                Save
-              </button>
-            </div>
           </div>
         </form>
 
-        <!-- Latin ASCII form for Invite Codes & Event Bus Subjects -->
-        <template v-else>
-          <form style="display: flex; gap: 0.5rem;" @submit.prevent="submitModal">
+        <!-- Latin ASCII form (Invite code / Event bus subject) -->
+        <form
+          v-else
+          class="xamt-sheet-form"
+          @submit.prevent="submitModal"
+        >
+          <div class="xamt-sheet-fields xamt-sheet-fields--latin">
             <input
               v-model="primaryField"
               type="text"
@@ -623,26 +656,49 @@ function isMongolianModal(mode: ModalKind): boolean {
               :placeholder="modalMode === 'integrations' ? 'mgl.<domain>.<aggregate>.<event>' : 'Invite code or URL...'"
               required
             />
-            <button type="submit" class="xamt-icon-btn primary" style="height: auto; padding: 0 1rem;" :disabled="modalBusy">
-              OK
-            </button>
-          </form>
 
-          <p v-if="modalError" style="margin: 0.6rem 0 0; font-size: 12.5px; color: var(--mn-danger);">
-            {{ modalError }}
-          </p>
+            <p v-if="modalError" class="xamt-sheet-error">
+              {{ modalError }}
+            </p>
 
-          <ul v-if="modalMode === 'integrations' && integrations.length" style="margin: 0.9rem 0 0; padding: 0; list-style: none;">
-            <li
-              v-for="item in integrations"
-              :key="item.integration_id"
-              style="display: flex; justify-content: space-between; align-items: center; padding: 0.4rem 0; border-top: 1px solid var(--mn-line); font-size: 13px;"
+            <ul
+              v-if="modalMode === 'integrations' && integrations.length"
+              class="xamt-sheet-integrations"
             >
-              <code>{{ item.event_subject }}</code>
-              <button type="button" class="xamt-icon-btn danger" @click="removeIntegration(item.integration_id)">×</button>
-            </li>
-          </ul>
-        </template>
+              <li
+                v-for="item in integrations"
+                :key="item.integration_id"
+                class="xamt-sheet-integration-row"
+              >
+                <code>{{ item.event_subject }}</code>
+                <button
+                  type="button"
+                  class="xamt-icon-btn danger"
+                  @click="removeIntegration(item.integration_id)"
+                >
+                  ×
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          <div class="xamt-sheet-actions">
+            <button
+              type="submit"
+              class="xamt-sheet-btn primary mn-text"
+              :disabled="modalBusy || !primaryField.trim()"
+            >
+              ᠪᠠᠲᠤᠯᠠᠬᠤ
+            </button>
+            <button
+              type="button"
+              class="xamt-sheet-btn mn-text"
+              @click="modalMode = ''"
+            >
+              ᠪᠣᠯᠢᠬᠤ
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   </Teleport>

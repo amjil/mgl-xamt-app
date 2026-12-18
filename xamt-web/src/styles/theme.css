@@ -957,7 +957,20 @@ body,
   }
 
   .xamt-main {
-    flex-direction: column;
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    height: calc(var(--mn-vh, 100dvh) - var(--xamt-kb-h, 0px));
+    max-height: calc(var(--mn-vh, 100dvh) - var(--xamt-kb-h, 0px));
+    overflow: hidden;
+  }
+
+  .xamt-main > .xamt-timeline,
+  .xamt-main > .xamt-timeline-wrap {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 100%;
+    overflow: auto;
   }
 
   .xamt-timeline-inner {
@@ -965,43 +978,94 @@ body,
     padding-block: 0.85rem 1.25rem;
   }
 
+  .xamt-composer.is-mobile-rail,
   .xamt-composer {
     flex: 0 0 auto;
-    width: 100%;
-    height: auto;
-    min-height: 5.5rem;
-    max-height: 7rem;
-    border-left: 0;
-    border-top: 1px solid var(--mn-line);
-    flex-direction: row;
-    align-items: stretch;
+    width: clamp(6.75rem, 29vw, 9.5rem);
+    height: 100%;
+    min-height: 0;
+    max-height: none !important;
     padding:
-      0.45rem
-      calc(0.55rem + var(--mn-safe-right))
+      calc(0.45rem + var(--mn-safe-top))
+      calc(0.4rem + var(--mn-safe-right))
       calc(0.45rem + var(--mn-safe-bottom))
-      0.55rem;
-    gap: 0.45rem;
+      0.35rem;
+    border-top: 0;
+    border-left: 1px solid var(--mn-line);
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    box-sizing: border-box;
   }
 
-  :root.xamt-kb-open .xamt-composer {
-    min-height: 4.5rem;
-    max-height: 5.25rem;
-    padding-bottom: 0.4rem;
+  .xamt-composer.has-format-bar {
+    min-height: 0;
+    max-height: none !important;
   }
 
-  :root.xamt-kb-open .xamt-composer.has-format-bar {
-    min-height: 6.75rem;
-    max-height: 8.5rem;
+  .xamt-composer-shell {
+    flex: 1 1 0;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.35rem;
   }
 
-  :root.xamt-kb-open .xamt-mobile-rail {
-    padding-bottom: 0.4rem;
+  .xamt-composer-box {
+    flex: 1 1 0;
+    min-height: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .xamt-rich-host,
+  .xamt-rich-host .mgl-editor-scope,
+  .xamt-rich-host .editor-container,
+  .xamt-rich-host .editor-content {
+    flex: 1 1 0;
+    min-height: 0;
+    height: 100%;
+  }
+
+  .xamt-reply-bar {
+    flex: 0 0 auto;
+    max-width: 100%;
+    max-height: 6.5rem;
+    overflow: auto;
+  }
+
+  .xamt-pending-list {
+    flex: 0 0 auto;
+    flex-direction: column;
+    overflow-x: hidden;
+    overflow-y: auto;
+    max-width: 100%;
+    max-height: 6rem;
   }
 
   .xamt-composer-tools {
     flex: 0 0 auto;
-    width: 5.25rem;
-    align-content: flex-start;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.3rem;
+  }
+
+  .xamt-composer-tools .xamt-icon-btn {
+    min-width: 0;
+    height: 2.15rem;
+  }
+
+  .xamt-send-btn {
+    grid-column: auto;
+  }
+
+  :root.xamt-kb-open .xamt-mobile-rail {
+    padding-bottom: 0.4rem;
   }
 
   .xamt-icon-btn {
@@ -1181,8 +1245,9 @@ body,
 @media (max-width: 768px) {
   .xamt-composer.has-format-bar {
     flex: 0 0 auto;
-    width: 100%;
-    max-height: 9.5rem;
+    width: clamp(6.75rem, 29vw, 9.5rem);
+    min-height: 0;
+    max-height: none !important;
   }
 }
 
@@ -1392,10 +1457,30 @@ body,
   color: var(--mn-muted);
 }
 
-.xamt-pending-list {
+.xamt-composer-shell {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.xamt-composer-box .mgl-editor-scope,
+.xamt-composer-box .mgl-editor-scope .editor-container,
+.xamt-composer-box .mgl-editor-scope .editor-content {
+  background: transparent !important;
+}
+
+.xamt-pending-list {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
   gap: 0.35rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 0.15rem;
 }
 
 .xamt-pending-chip {
@@ -1444,8 +1529,15 @@ body,
 
 /* ---------- Vertical Mongolian modal form & mobile keyboard lift ---------- */
 
-.xamt-modal-backdrop {
+.xamt-modal.is-vertical-form,
+.xamt-modal-backdrop:has(.is-vertical-form) {
+  align-items: center;
   padding-bottom: calc(1rem + var(--xamt-kb-h, 0px));
+}
+
+.xamt-modal.is-vertical-form {
+  max-width: min(34rem, 94vw);
+  padding: 1.25rem 1.35rem;
 }
 
 .xamt-vform {
@@ -1454,19 +1546,26 @@ body,
   gap: 0.85rem;
 }
 
+.xamt-vform--sheet {
+  gap: 0.95rem;
+}
+
 .xamt-vform-columns {
   display: flex;
   flex-direction: row;
-  gap: 0.85rem;
-  height: 11.5rem;
+  gap: 1rem;
+  height: clamp(10.5rem, 34vh, 14.5rem);
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 0.15rem;
 }
 
 .xamt-vform-col {
   flex: 1 1 0;
-  min-width: 0;
+  min-width: 7.5rem;
   display: flex;
   flex-direction: row;
-  gap: 0.4rem;
+  gap: 0.45rem;
 }
 
 .xamt-vform-label {
@@ -1508,14 +1607,40 @@ body,
 
 .xamt-vfield-ime-btn {
   align-self: flex-end;
-  height: 1.6rem;
-  font-size: 11px;
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 2.65rem;
+  height: 1.85rem;
+  padding: 0 0.55rem;
+  font-size: 12px;
+  writing-mode: horizontal-tb;
+}
+
+.xamt-vform-error {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--mn-danger);
 }
 
 .xamt-modal-footer {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 0.5rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--mn-line);
+}
+
+.xamt-modal-footer__actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.xamt-modal-footer__actions .xamt-icon-btn.primary {
+  height: 2.1rem;
+  padding: 0 1.05rem;
 }
 
 /* ---------- Member panel actions & mobile slide-in right drawer ---------- */
@@ -1576,12 +1701,7 @@ body,
   }
 
   .xamt-vform-columns {
-    height: 9rem;
-  }
-
-  .xamt-reply-bar {
-    max-width: 6.5rem;
-    max-height: none;
+    height: clamp(9rem, 32vh, 12rem);
   }
 }
 
@@ -2198,11 +2318,40 @@ body,
   border-top: 1px solid var(--mgl-ime-border, #c5d7ee);
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   box-sizing: border-box;
   writing-mode: horizontal-tb;
   user-select: none;
   -webkit-user-select: none;
+}
+
+.xamt-ime-bar__toggle {
+  min-width: 2.65rem;
+  height: 1.75rem;
+  padding: 0 0.55rem;
+  border: 1px solid var(--mgl-ime-border, #c5d7ee);
+  border-radius: 0.45rem;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--mn-text);
+  font-family: var(--mn-font-ui);
+  font-size: 11.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 120ms ease, color 120ms ease, transform 120ms ease;
+}
+
+.xamt-ime-bar__toggle.is-active {
+  background: #dbeafe;
+  border-color: rgba(37, 99, 235, 0.4);
+  color: var(--mn-accent-deep);
+}
+
+.xamt-ime-bar__toggle:active {
+  transform: scale(0.94);
 }
 
 .xamt-ime-bar__close {
@@ -2237,29 +2386,11 @@ body,
     padding-left: var(--mn-safe-left);
   }
 
-  .xamt-composer-tools {
-    width: 4.85rem;
-    gap: 0.3rem;
-  }
-
-  .xamt-composer-tools .xamt-icon-btn {
-    min-width: 0;
-    height: 2.15rem;
-  }
-
-  .xamt-send-btn {
-    grid-column: auto;
-  }
-
-  :root.xamt-kb-open .xamt-composer {
-    min-height: 5.25rem;
-    max-height: 5.6rem;
-    padding-bottom: 0.35rem;
-  }
-
+  :root.xamt-kb-open .xamt-composer,
   :root.xamt-kb-open .xamt-composer.has-format-bar {
-    min-height: 7.25rem;
-    max-height: 8.75rem;
+    height: 100%;
+    min-height: 0;
+    max-height: none !important;
   }
 }
 
@@ -2783,3 +2914,630 @@ body,
   }
 }
 
+
+/* ==========================================================================
+   V5 Full-Height Right-Edge Vertical-LR Sheet Modal (Desktop & Mobile)
+   ========================================================================== */
+
+.xamt-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 500;
+  padding: 0 !important;
+  display: flex;
+  /* Fix 1: pin panel to TOP when keyboard shrinks height */
+  align-items: flex-start !important;
+  justify-content: flex-end;
+  background: rgba(15, 28, 52, 0.38);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.xamt-sheet-panel {
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+  display: flex;
+  flex-direction: column; /* left -> right: title | fields | actions */
+  align-items: stretch;
+  height: calc(var(--mn-vh, 100dvh) - var(--xamt-kb-h, 0px));
+  max-height: calc(var(--mn-vh, 100dvh) - var(--xamt-kb-h, 0px));
+  width: min(32rem, 88vw);
+  max-width: 100vw;
+  background: var(--mn-surface);
+  border-left: 1px solid var(--mn-line-strong);
+  box-shadow: -16px 0 44px rgba(15, 28, 52, 0.18);
+  padding:
+    calc(1rem + var(--mn-safe-top))
+    calc(0.9rem + var(--mn-safe-right))
+    calc(1rem + var(--mn-safe-bottom))
+    0.9rem;
+  box-sizing: border-box;
+  overflow: hidden;
+  animation: xamt-sheet-in 220ms var(--xamt-ease);
+}
+
+@keyframes xamt-sheet-in {
+  from {
+    transform: translateX(100%);
+    opacity: 0.9;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+/* Leftmost column: vertical Mongolian title */
+.xamt-sheet-title-col {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: row; /* top -> bottom */
+  align-items: center;
+  padding-block-end: 0.85rem; /* physical right gap in vertical-lr */
+  margin-block-end: 0.85rem;
+  border-block-end: 1px solid var(--mn-line); /* physical right divider */
+}
+
+.xamt-sheet-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--mn-text);
+  line-height: 1.4;
+}
+
+/* Form fills remaining width: fields + rightmost action column */
+.xamt-sheet-form {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column; /* left -> right */
+  align-items: stretch;
+  gap: 0.85rem;
+}
+
+.xamt-sheet-fields {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column; /* left -> right */
+  align-items: stretch;
+  gap: 0.95rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+
+.xamt-sheet-fields--latin {
+  writing-mode: horizontal-tb;
+  -webkit-writing-mode: horizontal-tb;
+  flex-direction: column;
+  justify-content: flex-start;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-right: 0.25rem;
+}
+
+/* Fix 2: Give vertical textarea an explicit physical width (block-size) */
+.xamt-sheet-fields .xamt-vform-col {
+  flex: 0 0 auto;
+  height: 100%;
+  min-width: auto;
+  width: auto;
+  display: flex;
+  flex-direction: column; /* left -> right: label | input */
+  align-items: stretch;
+  gap: 0.4rem;
+}
+
+.xamt-sheet-fields .xamt-vfield-wrap {
+  flex: 0 0 auto;
+  height: 100%;
+  width: auto;
+  display: flex;
+  flex-direction: row; /* top -> bottom in vertical-lr: textarea | IME btn */
+  align-items: stretch;
+  gap: 0.35rem;
+}
+
+.xamt-sheet-fields .xamt-vfield-input {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto !important;
+  width: 2.85rem !important;
+  min-width: 2.85rem !important;
+  block-size: 2.85rem !important;
+  padding: 0.55rem 0.45rem !important;
+  font-size: 16.5px;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+.xamt-sheet-fields .xamt-vfield-input.is-multiline {
+  width: 7.5rem !important;
+  min-width: 7.5rem !important;
+  block-size: 7.5rem !important;
+}
+
+.xamt-sheet-fields .xamt-vfield-ime-btn {
+  flex: 0 0 auto;
+  align-self: center;
+  writing-mode: horizontal-tb !important;
+  min-width: 2.4rem;
+  height: 1.7rem;
+  padding: 0 0.4rem;
+  font-size: 11px;
+}
+
+.xamt-sheet-error {
+  margin: 0;
+  font-size: 13px;
+  color: var(--mn-danger);
+}
+
+.xamt-sheet-integrations {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.xamt-sheet-integration-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.45rem 0;
+  border-top: 1px solid var(--mn-line);
+  font-size: 13px;
+}
+
+/* Rightmost column: stacked top -> bottom vertical action buttons */
+.xamt-sheet-actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: row; /* top -> bottom in vertical-lr */
+  align-items: stretch;
+  gap: 0.6rem;
+  padding-block-start: 0.85rem; /* physical left gap */
+  border-block-start: 1px solid var(--mn-line); /* physical left divider */
+}
+
+.xamt-sheet-btn {
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+  flex: 0 0 auto;
+  min-inline-size: 5.25rem;
+  padding: 0.85rem 0.55rem;
+  border-radius: 0.7rem;
+  border: 1px solid var(--mn-line-strong);
+  background: var(--mn-surface);
+  color: var(--mn-text);
+  font-family: var(--mn-font-script);
+  font-size: 16px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.xamt-sheet-btn:hover {
+  background: #eff6ff;
+  border-color: var(--mn-accent);
+}
+
+.xamt-sheet-btn.primary {
+  background: var(--mn-accent);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.24);
+}
+
+.xamt-sheet-btn.primary:hover {
+  background: var(--mn-accent-deep);
+}
+
+.xamt-sheet-btn.danger {
+  color: var(--mn-danger);
+  border-color: rgba(220, 38, 38, 0.35);
+  margin-inline-start: auto; /* push destructive action to bottom */
+}
+
+.xamt-sheet-btn.danger:hover {
+  background: rgba(220, 38, 38, 0.08);
+}
+
+.xamt-sheet-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Fix 3: Mobile full-bleed top-aligned drawer when keyboard is open */
+@media (max-width: 768px) {
+  .xamt-sheet-panel {
+    width: 100vw;
+    border-left: 0;
+    height: calc(var(--mn-vh, 100dvh) - var(--xamt-kb-h, 0px));
+    max-height: calc(var(--mn-vh, 100dvh) - var(--xamt-kb-h, 0px));
+    padding:
+      calc(0.65rem + var(--mn-safe-top))
+      calc(0.6rem + var(--mn-safe-right))
+      0.5rem
+      calc(0.6rem + var(--mn-safe-left));
+    gap: 0.65rem;
+  }
+
+  .xamt-sheet-title-col {
+    padding-block-end: 0.55rem;
+    margin-block-end: 0.55rem;
+  }
+
+  .xamt-sheet-fields {
+    gap: 0.65rem;
+  }
+
+  .xamt-sheet-fields .xamt-vfield-input {
+    width: 2.65rem !important;
+    min-width: 2.65rem !important;
+    block-size: 2.65rem !important;
+  }
+
+  .xamt-sheet-fields .xamt-vfield-input.is-multiline {
+    width: 6.2rem !important;
+    min-width: 6.2rem !important;
+    block-size: 6.2rem !important;
+  }
+
+  .xamt-sheet-actions {
+    padding-block-start: 0.55rem;
+    gap: 0.5rem;
+  }
+
+  .xamt-sheet-btn {
+    min-inline-size: 4.5rem;
+    padding: 0.65rem 0.45rem;
+    font-size: 15px;
+  }
+}
+
+mgl-candidates[variant="bar"] {
+  position: fixed !important;
+  z-index: 10015 !important;
+}
+
+/* ==========================================================================
+   V6 Action Bars & Composer Controls (old-chat inspired compact pills)
+   ========================================================================== */
+
+.xamt-msg-actions,
+.xamt-action-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.22rem 0.32rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--mn-line-strong);
+  box-shadow: 0 8px 22px rgba(15, 28, 52, 0.14);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  writing-mode: horizontal-tb;
+  max-width: calc(100vw - 1.5rem);
+  overflow-x: auto;
+  scrollbar-width: none;
+  box-sizing: border-box;
+}
+
+.xamt-msg-actions::-webkit-scrollbar,
+.xamt-action-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.xamt-msg-actions button,
+.xamt-action-bar button {
+  flex: 0 0 auto;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  padding: 0 0.32rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--mn-text);
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 120ms ease, transform 120ms ease;
+}
+
+.xamt-msg-actions button:hover,
+.xamt-action-bar button:hover {
+  background: #e8f0fe;
+}
+
+.xamt-msg-actions button:active,
+.xamt-action-bar button:active {
+  transform: scale(0.94);
+}
+
+.xamt-msg-actions .is-danger,
+.xamt-action-bar .is-danger,
+.xamt-msg-actions button[title*="Delete" i],
+.xamt-msg-actions button[title*="Recall" i] {
+  color: var(--mn-danger);
+}
+
+/* Composer tool buttons: cleaner old-chat pill/chip feel */
+.xamt-composer-tools .xamt-icon-btn {
+  border-radius: 0.65rem;
+  border-color: var(--mn-line);
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--mn-text);
+  font-family: var(--mn-font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(15, 28, 52, 0.06);
+  transition: background-color 130ms ease, border-color 130ms ease, color 130ms ease;
+}
+
+.xamt-composer-tools .xamt-icon-btn:hover {
+  background: #eff6ff;
+  border-color: rgba(37, 99, 235, 0.35);
+}
+
+.xamt-composer-tools .xamt-icon-btn.active {
+  background: #dbeafe;
+  border-color: rgba(37, 99, 235, 0.45);
+  color: var(--mn-accent-deep);
+}
+
+.xamt-composer-tools .xamt-icon-btn.primary {
+  background: linear-gradient(135deg, var(--mn-accent), var(--mn-indigo));
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
+}
+
+/* Mobile: keep Aa format bar tucked cleanly above editor without covering placeholder */
+@media (max-width: 768px) {
+  .xamt-composer-box .mgl-editor-toolbar,
+  .xamt-composer-box [class*="format-bar"] {
+    position: relative;
+    z-index: 2;
+    flex: 0 0 auto;
+    writing-mode: horizontal-tb;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    padding: 0.25rem;
+    margin-bottom: 0.25rem;
+    border-radius: 0.5rem;
+    background: rgba(241, 245, 249, 0.95);
+    border: 1px solid var(--mn-line);
+  }
+
+  .xamt-composer-tools {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .xamt-composer-tools .xamt-send-btn {
+    grid-column: span 2;
+  }
+}
+
+/* ==========================================================================
+   V7 Vertical Message Action Column & Clean Timeline Header
+   ========================================================================== */
+
+.xamt-msg-item .xamt-msg-actions,
+.xamt-msg-actions,
+.xamt-action-bar {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.35rem;
+  left: auto;
+  z-index: 14;
+  writing-mode: horizontal-tb;
+  -webkit-writing-mode: horizontal-tb;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.18rem;
+  width: 2.15rem;
+  max-width: 2.15rem;
+  max-height: calc(100% - 0.9rem);
+  padding: 0.28rem 0.2rem;
+  border-radius: 0.85rem;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid var(--mn-line-strong);
+  box-shadow: 0 8px 24px rgba(15, 28, 52, 0.14);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  box-sizing: border-box;
+}
+
+.xamt-msg-actions::-webkit-scrollbar,
+.xamt-action-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.xamt-msg-actions .xamt-actions-sep {
+  width: 1.15rem;
+  height: 1px;
+  margin: 0.12rem 0;
+  background: var(--mn-line-strong);
+}
+
+.xamt-msg-actions .xamt-action-emoji,
+.xamt-msg-actions .xamt-icon-btn,
+.xamt-action-bar button {
+  flex: 0 0 auto;
+  width: 1.65rem;
+  min-width: 1.65rem;
+  height: 1.65rem;
+  padding: 0;
+  border-radius: 0.55rem;
+  font-size: 13px;
+}
+
+@media (max-width: 768px) {
+  .xamt-msg-item .xamt-msg-actions,
+  .xamt-msg-actions,
+  .xamt-action-bar {
+    top: 0.35rem;
+    right: 0.25rem;
+    width: 2rem;
+    max-width: 2rem;
+    padding: 0.22rem 0.16rem;
+    gap: 0.14rem;
+  }
+
+  .xamt-msg-actions .xamt-action-emoji,
+  .xamt-msg-actions .xamt-icon-btn,
+  .xamt-action-bar button {
+    width: 1.55rem;
+    min-width: 1.55rem;
+    height: 1.55rem;
+    font-size: 12.5px;
+  }
+}
+
+/* ==========================================================================
+   V8 Left-Docked Vertical-LR Reply Strip (Desktop & Mobile)
+   ========================================================================== */
+
+.xamt-composer,
+.xamt-composer.has-format-bar {
+  flex: 0 0 auto;
+  width: auto;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 0.5rem;
+  box-sizing: border-box;
+}
+
+.xamt-composer-col {
+  flex: 0 0 7.5rem;
+  width: 7.5rem;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.xamt-composer.has-format-bar .xamt-composer-col {
+  flex: 0 0 12.25rem;
+  width: 12.25rem;
+}
+
+.xamt-reply-bar {
+  flex: 0 0 auto;
+  width: 3.1rem;
+  height: 100%;
+  max-height: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  padding: 0.55rem 0.28rem;
+  border-radius: 0.75rem;
+  background: #e8f1fe;
+  border: 1px solid rgba(37, 99, 235, 0.16);
+  border-left: 3px solid var(--mn-accent);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.xamt-reply-bar-info {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  max-height: none;
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+  display: flex;
+  flex-direction: column; /* left -> right: author | excerpt */
+  align-items: flex-start;
+  gap: 0.22rem;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.xamt-reply-bar-author,
+.xamt-reply-bar-excerpt {
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xamt-reply-bar-close {
+  flex: 0 0 auto;
+  width: 1.65rem;
+  min-width: 1.65rem;
+  height: 1.65rem;
+  padding: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.75);
+  color: var(--mn-muted);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.xamt-reply-bar-close:hover {
+  background: #ffffff;
+  color: var(--mn-text);
+}
+
+@media (max-width: 768px) {
+  .xamt-composer.is-mobile-rail,
+  .xamt-composer,
+  .xamt-composer.has-format-bar {
+    flex: 0 0 auto;
+    width: auto !important;
+    flex-direction: row;
+    align-items: stretch;
+    gap: 0.35rem;
+  }
+
+  .xamt-composer-col,
+  .xamt-composer.has-format-bar .xamt-composer-col {
+    flex: 0 0 auto;
+    width: clamp(6.1rem, 27vw, 8.6rem);
+    height: 100%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  .xamt-reply-bar {
+    width: 2.65rem;
+    max-width: 2.65rem;
+    height: 100%;
+    max-height: none !important;
+    padding: 0.45rem 0.2rem;
+    gap: 0.35rem;
+  }
+
+  .xamt-reply-bar-close {
+    width: 1.55rem;
+    min-width: 1.55rem;
+    height: 1.55rem;
+  }
+}

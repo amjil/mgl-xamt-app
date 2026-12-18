@@ -175,13 +175,7 @@ onBeforeUnmount(() => {
       @click="selectedMsgId = ''"
     >
       <div class="mn-surface-inner mn-columns xamt-timeline-inner">
-        <section v-if="channel" class="xamt-channel-hero">
-          <div class="xamt-hero-badge">#</div>
-          <h2 class="xamt-hero-title mn-text">{{ channel.name }}</h2>
-          <p v-if="channel.topic" class="xamt-hero-topic mn-text">{{ channel.topic }}</p>
-        </section>
-
-        <section v-else class="xamt-channel-hero xamt-empty-hero">
+        <section v-if="!channel" class="xamt-channel-hero xamt-empty-hero">
           <div class="xamt-hero-badge is-script">ᠬ</div>
           <h2 class="xamt-hero-title mn-text">ᠬᠠᠮᠲᠤ</h2>
           <p class="xamt-hero-topic mn-text">ᠰᠧᠷᠸᠧᠷ ᠪᠤᠶᠤ ᠰᠤᠪᠠᠭ ᠰᠣᠩᠭᠣᠭᠠᠷᠠᠢ᠃</p>

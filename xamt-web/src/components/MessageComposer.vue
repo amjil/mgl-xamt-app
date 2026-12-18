@@ -144,21 +144,25 @@ defineExpose({ hideKeyboard, focus, addFiles });
 <template>
   <section
     class="xamt-composer"
-    :class="{ 'has-format-bar': showFormatBar, 'is-drag-over': dragOver }"
+    :class="{
+      'is-mobile-rail': isMobileProfile,
+      'has-format-bar': showFormatBar,
+      'has-reply': Boolean(replyTo),
+      'is-drag-over': dragOver,
+    }"
     @dragover.prevent="dragOver = !disabled"
     @dragleave="dragOver = false"
     @drop.prevent="onDrop"
   >
-    <!-- Active reply preview bar -->
+    <!-- Left-docked full-height vertical-lr reply strip -->
     <div v-if="replyTo" class="xamt-reply-bar">
       <div class="xamt-reply-bar-info">
-        <span class="xamt-reply-bar-author mn-text">↩ {{ replyTo.author_name }}</span>
+        <span class="xamt-reply-bar-author mn-text">↳ {{ replyTo.author_name }}</span>
         <span v-if="replyTo.excerpt" class="xamt-reply-bar-excerpt mn-text">{{ replyTo.excerpt }}</span>
       </div>
       <button
         type="button"
-        class="xamt-icon-btn"
-        style="min-width: 1.5rem; height: 1.5rem;"
+        class="xamt-icon-btn xamt-reply-bar-close"
         title="Cancel reply (Esc)"
         @click="emit('cancelReply')"
       >
@@ -166,100 +170,106 @@ defineExpose({ hideKeyboard, focus, addFiles });
       </button>
     </div>
 
-    <!-- Pending attachment chips with thumbnail preview & individual remove -->
-    <div v-if="pendingItems.length > 0" class="xamt-pending-list">
-      <div v-for="item in pendingItems" :key="item.id" class="xamt-pending-chip">
-        <img v-if="item.previewUrl" :src="item.previewUrl" class="xamt-pending-thumb" alt="" />
-        <span v-else class="xamt-pending-name">{{ item.file.name }}</span>
+    <div class="xamt-composer-col">
+      <div class="xamt-composer-shell">
+        <div v-if="pendingItems.length > 0" class="xamt-pending-list" data-mn-scroll-x>
+          <div v-for="item in pendingItems" :key="item.id" class="xamt-pending-chip">
+            <img v-if="item.previewUrl" :src="item.previewUrl" class="xamt-pending-thumb" alt="" />
+            <span v-else class="xamt-pending-name">{{ item.file.name }}</span>
+            <button
+              type="button"
+              class="xamt-pending-remove"
+              title="Remove"
+              @click="removePending(item.id)"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+
+        <div class="xamt-composer-box xamt-rich-host-wrap">
+          <span v-if="!hasContent" class="xamt-composer-placeholder mn-text" aria-hidden="true">
+            {{ disabled ? 'ᠰᠤᠪᠠᠭ ᠰᠣᠩᠭᠣᠬᠤ…' : 'ᠪᠢᠴᠢᠬᠦ…' }}
+          </span>
+          <div ref="editorHostRef" class="xamt-rich-host" />
+        </div>
+      </div>
+
+      <div class="xamt-composer-tools">
+        <input ref="fileInputRef" type="file" multiple hidden @change="onFilesSelected" />
+
+        <button type="button" class="xamt-icon-btn bordered" title="Attach image or file" @click="fileInputRef?.click()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+          </svg>
+        </button>
+
         <button
           type="button"
-          class="xamt-pending-remove"
-          title="Remove"
-          @click="removePending(item.id)"
+          class="xamt-icon-btn bordered"
+          :class="{ active: showFormatBar }"
+          title="Toggle rich-text formatting toolbar"
+          @click="showFormatBar = !showFormatBar"
         >
-          ×
+          Aa
+        </button>
+
+        <button
+          v-if="!isMobileProfile"
+          ref="emojiBtnRef"
+          type="button"
+          class="xamt-icon-btn bordered"
+          title="Emoji"
+          @click="toggleEmojiPicker(emojiBtnRef ?? undefined)"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M8 14s1.5 2 4 2 4-2 4-2" />
+            <line x1="9" y1="9" x2="9.01" y2="9" />
+            <line x1="15" y1="9" x2="15.01" y2="9" />
+          </svg>
+        </button>
+
+        <button
+          v-if="!isMobileProfile"
+          type="button"
+          class="xamt-icon-btn bordered"
+          :class="{ active: useBuiltinIme }"
+          title="Switch built-in / system IME (Shift / Cmd+Shift+M)"
+          @click="toggleBuiltinIme"
+        >
+          {{ useBuiltinIme ? 'MN' : 'SYS' }}
+        </button>
+
+        <button
+          v-if="useBuiltinIme && !isMobileProfile"
+          type="button"
+          class="xamt-icon-btn bordered"
+          title="Switch MN / LAT (Shift tap)"
+          @click="toggleMode"
+        >
+          {{ mode === 'latin' ? 'LAT' : 'MN' }}
+        </button>
+
+        <button
+          type="button"
+          class="xamt-icon-btn primary xamt-send-btn"
+          :disabled="disabled || sending"
+          title="Send (Enter · Shift+Enter for new line)"
+          @click="submit"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="22" y1="2" x2="11" y2="13" />
+            <polygon points="22 2 15 22 11 13 2 9 22 2" />
+          </svg>
         </button>
       </div>
     </div>
 
-    <div class="xamt-composer-box xamt-rich-host-wrap">
-      <span v-if="!hasContent" class="xamt-composer-placeholder mn-text" aria-hidden="true">
-        {{ disabled ? 'ᠰᠤᠪᠠᠭ ᠰᠣᠩᠭᠣᠬᠤ…' : 'ᠪᠢᠴᠢᠬᠦ…' }}
-      </span>
-      <div ref="editorHostRef" class="xamt-rich-host" />
-    </div>
-
-    <div class="xamt-composer-tools">
-      <input ref="fileInputRef" type="file" multiple hidden @change="onFilesSelected" />
-
-      <button type="button" class="xamt-icon-btn bordered" title="Attach image or file" @click="fileInputRef?.click()">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-        </svg>
-      </button>
-
-      <button
-        type="button"
-        class="xamt-icon-btn bordered"
-        :class="{ active: showFormatBar }"
-        title="Toggle rich-text formatting toolbar"
-        @click="showFormatBar = !showFormatBar"
-      >
-        Aa
-      </button>
-
-      <button
-        v-if="!isMobileProfile"
-        ref="emojiBtnRef"
-        type="button"
-        class="xamt-icon-btn bordered"
-        title="Emoji"
-        @click="toggleEmojiPicker(emojiBtnRef ?? undefined)"
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="10" />
-          <path d="M8 14s1.5 2 4 2 4-2 4-2" />
-          <line x1="9" y1="9" x2="9.01" y2="9" />
-          <line x1="15" y1="9" x2="15.01" y2="9" />
-        </svg>
-      </button>
-
-      <button
-        type="button"
-        class="xamt-icon-btn bordered"
-        :class="{ active: useBuiltinIme }"
-        title="Switch built-in / system IME (Cmd/Ctrl+Shift+M)"
-        @click="toggleBuiltinIme"
-      >
-        <span :class="useBuiltinIme ? 'xamt-ime-glyph' : ''">{{ useBuiltinIme ? 'ᠮ' : 'SYS' }}</span>
-      </button>
-
-      <button
-        v-if="useBuiltinIme && !isMobileProfile"
-        type="button"
-        class="xamt-icon-btn bordered"
-        title="Switch MN / LAT (Shift tap)"
-        @click="toggleMode"
-      >
-        {{ mode === 'latin' ? 'LAT' : 'MN' }}
-      </button>
-
-      <button
-        type="button"
-        class="xamt-icon-btn primary xamt-send-btn"
-        :disabled="disabled || sending"
-        title="Send (Enter · Shift+Enter for new line)"
-        @click="submit"
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <line x1="22" y1="2" x2="11" y2="13" />
-          <polygon points="22 2 15 22 11 13 2 9 22 2" />
-        </svg>
-      </button>
-    </div>
-
     <MobileImeBar
       :visible="isMobileProfile && useBuiltinIme && keyboardVisible"
+      :use-builtin-ime="useBuiltinIme"
+      @toggle-ime="toggleBuiltinIme"
       @close="hideKeyboard"
     />
   </section>
