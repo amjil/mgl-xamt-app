@@ -47,6 +47,35 @@ const inviteBanner = ref<{ code: string; url: string } | null>(null);
 const integrations = ref<ChannelIntegration[]>([]);
 const lightbox = ref<{ urls: string[]; index: number } | null>(null);
 
+interface ConfirmDialogState {
+  title: string;
+  target: string;
+  confirmLabel: string;
+  danger?: boolean;
+  onConfirm: () => Promise<void>;
+}
+
+const confirmDialog = ref<ConfirmDialogState | null>(null);
+const confirmBusy = ref(false);
+const memberBusy = ref(false);
+
+function openConfirm(state: ConfirmDialogState): void {
+  composerRef.value?.hideKeyboard();
+  confirmDialog.value = state;
+}
+
+async function submitConfirm(): Promise<void> {
+  const dialog = confirmDialog.value;
+  if (!dialog || confirmBusy.value) return;
+  confirmBusy.value = true;
+  try {
+    await dialog.onConfirm();
+    confirmDialog.value = null;
+  } finally {
+    confirmBusy.value = false;
+  }
+}
+
 let toastTimer = 0;
 
 function showToast(text: string, kind: 'error' | 'info' = 'info'): void {
@@ -73,6 +102,10 @@ function onGlobalKeydown(e: KeyboardEvent): void {
     return;
   }
   if (e.key !== 'Escape') return;
+  if (confirmDialog.value) {
+    if (!confirmBusy.value) confirmDialog.value = null;
+    return;
+  }
   if (modalMode.value) modalMode.value = '';
   else if (drawerOpen.value) drawerOpen.value = false;
   else if (replyTarget.value) replyTarget.value = null;
@@ -252,64 +285,104 @@ async function submitModal(): Promise<void> {
   }
 }
 
-async function handleDeleteChannel(): Promise<void> {
+function handleDeleteChannel(): void {
   const ch = editingChannel.value;
   if (!ch || modalBusy.value) return;
-  if (!window.confirm(`Archive #${ch.name}?`)) return;
-  modalBusy.value = true;
-  try {
-    await ws.archiveChannel(ch.channel_id);
-    modalMode.value = '';
-  } catch (err) {
-    modalError.value = err instanceof Error ? err.message : String(err);
-  } finally {
-    modalBusy.value = false;
-  }
+  openConfirm({
+    title: 'ᠰᠤᠪᠠᠭ ᠬᠠᠭᠠᠬᠤ',
+    target: `# ${ch.name}`,
+    confirmLabel: 'ᠬᠠᠭᠠᠬᠤ',
+    danger: true,
+    onConfirm: async () => {
+      modalBusy.value = true;
+      try {
+        await ws.archiveChannel(ch.channel_id);
+        modalMode.value = '';
+      } catch (err) {
+        modalError.value = err instanceof Error ? err.message : String(err);
+      } finally {
+        modalBusy.value = false;
+      }
+    },
+  });
 }
 
-async function handleArchiveServer(): Promise<void> {
+function handleArchiveServer(): void {
   const srv = ws.activeServer.value;
   if (!srv || modalBusy.value) return;
-  if (!window.confirm(`Archive server "${srv.name}"?`)) return;
-  modalBusy.value = true;
-  try {
-    await ws.archiveServer(srv.server_id);
-    modalMode.value = '';
-  } catch (err) {
-    modalError.value = err instanceof Error ? err.message : String(err);
-  } finally {
-    modalBusy.value = false;
-  }
+  openConfirm({
+    title: 'ᠰᠧᠷᠸᠧᠷ ᠬᠠᠭᠠᠬᠤ',
+    target: srv.name,
+    confirmLabel: 'ᠬᠠᠭᠠᠬᠤ',
+    danger: true,
+    onConfirm: async () => {
+      modalBusy.value = true;
+      try {
+        await ws.archiveServer(srv.server_id);
+        modalMode.value = '';
+      } catch (err) {
+        modalError.value = err instanceof Error ? err.message : String(err);
+      } finally {
+        modalBusy.value = false;
+      }
+    },
+  });
 }
 
-async function handleLeaveServer(): Promise<void> {
+function handleLeaveServer(): void {
   const srv = ws.activeServer.value;
   if (!srv) return;
-  if (!window.confirm(`Leave server "${srv.name}"?`)) return;
-  try {
-    await ws.leaveServer(srv.server_id);
-    drawerOpen.value = false;
-  } catch (err) {
-    showError(err);
-  }
+  openConfirm({
+    title: 'ᠰᠧᠷᠸᠧᠷ ᠡᠴᠡ ᠭᠠᠷᠬᠤ',
+    target: srv.name,
+    confirmLabel: 'ᠭᠠᠷᠬᠤ',
+    danger: true,
+    onConfirm: async () => {
+      try {
+        await ws.leaveServer(srv.server_id);
+        drawerOpen.value = false;
+        showMembers.value = false;
+        replyTarget.value = null;
+      } catch (err) {
+        showError(err);
+      }
+    },
+  });
 }
 
 async function handleToggleAdmin(member: ServerMember): Promise<void> {
+  if (memberBusy.value) return;
+  memberBusy.value = true;
   try {
     const nextRole = member.role === 'admin' ? 'member' : 'admin';
     await ws.updateMemberRole(member.user_id, nextRole);
+    showToast(nextRole === 'admin' ? 'Promoted to admin' : 'Demoted to member');
   } catch (err) {
     showError(err);
+  } finally {
+    memberBusy.value = false;
   }
 }
 
-async function handleKickMember(member: ServerMember): Promise<void> {
-  if (!window.confirm(`Remove ${member.display_name || member.username}?`)) return;
-  try {
-    await ws.kickMember(member.user_id);
-  } catch (err) {
-    showError(err);
-  }
+function handleKickMember(member: ServerMember): void {
+  if (memberBusy.value) return;
+  openConfirm({
+    title: 'ᠭᠡᠰᠢᠭᠦᠨ ᠬᠠᠰᠤᠬᠤ',
+    target: member.display_name || member.username,
+    confirmLabel: 'ᠬᠠᠰᠤᠬᠤ',
+    danger: true,
+    onConfirm: async () => {
+      memberBusy.value = true;
+      try {
+        await ws.kickMember(member.user_id);
+        showToast('Member removed');
+      } catch (err) {
+        showError(err);
+      } finally {
+        memberBusy.value = false;
+      }
+    },
+  });
 }
 
 async function removeIntegration(id: string): Promise<void> {
@@ -392,6 +465,19 @@ function isMongolianModal(mode: ModalKind): boolean {
       <div class="xamt-mobile-channel-title mn-text" @click="openDrawer">
         # {{ ws.activeChannel.value?.name || 'ᠬᠠᠮᠲᠤ' }}
       </div>
+
+      <button
+        v-if="ws.activeChannel.value && ws.activeServer.value && (ws.activeServer.value.my_role === 'owner' || ws.activeServer.value.my_role === 'admin')"
+        type="button"
+        class="xamt-icon-btn"
+        aria-label="Channel Event Routes"
+        title="Channel Event Routes"
+        @click="openIntegrationsModal"
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+        </svg>
+      </button>
 
       <button
         v-if="ws.activeServer.value"
@@ -532,6 +618,7 @@ function isMongolianModal(mode: ModalKind): boolean {
           :members="ws.activeMembers.value"
           :current-user-id="user.user_id"
           :my-role="ws.activeServer.value?.my_role"
+          :busy="memberBusy"
           @toggle-admin="handleToggleAdmin"
           @kick="handleKickMember"
           @close="showMembers = false"
@@ -597,7 +684,7 @@ function isMongolianModal(mode: ModalKind): boolean {
               />
             </div>
 
-            <p v-if="modalError" class="xamt-sheet-error mn-text">
+            <p v-if="modalError" class="xamt-sheet-error" role="alert">
               {{ modalError }}
             </p>
           </div>
@@ -648,6 +735,9 @@ function isMongolianModal(mode: ModalKind): boolean {
           @submit.prevent="submitModal"
         >
           <div class="xamt-sheet-fields xamt-sheet-fields--latin">
+            <label class="xamt-latin-field-label">
+              {{ modalMode === 'integrations' ? 'Event Subject' : 'Invite Code / URL' }}
+            </label>
             <input
               v-model="primaryField"
               type="text"
@@ -657,7 +747,7 @@ function isMongolianModal(mode: ModalKind): boolean {
               required
             />
 
-            <p v-if="modalError" class="xamt-sheet-error">
+            <p v-if="modalError" class="xamt-sheet-error" role="alert">
               {{ modalError }}
             </p>
 
@@ -701,40 +791,76 @@ function isMongolianModal(mode: ModalKind): boolean {
         </form>
       </div>
     </div>
+
+    <!-- Native vertical-lr confirmation dialog (replaces window.confirm) -->
+    <div
+      v-if="confirmDialog"
+      class="mn-overlay xamt-confirm-backdrop"
+      @click.self="!confirmBusy && (confirmDialog = null)"
+    >
+      <div class="xamt-confirm-card" role="alertdialog" aria-modal="true">
+        <header class="xamt-confirm-head">
+          <h4 class="xamt-confirm-title mn-text">{{ confirmDialog.title }}</h4>
+        </header>
+
+        <div class="xamt-confirm-body">
+          <p class="xamt-confirm-target mn-text">{{ confirmDialog.target }}</p>
+        </div>
+
+        <div class="xamt-confirm-actions">
+          <button
+            type="button"
+            class="xamt-sheet-btn mn-text"
+            :class="confirmDialog.danger ? 'danger-solid' : 'primary'"
+            :disabled="confirmBusy"
+            @click="submitConfirm"
+          >
+            {{ confirmDialog.confirmLabel }}
+          </button>
+          <button
+            type="button"
+            class="xamt-sheet-btn mn-text"
+            :disabled="confirmBusy"
+            @click="confirmDialog = null"
+          >
+            ᠪᠣᠯᠢᠬᠤ
+          </button>
+        </div>
+      </div>
+    </div>
   </Teleport>
 
   <!-- Toast -->
   <div
     v-if="toast"
-    class="mn-overlay"
-    :style="{
-      position: 'fixed',
-      top: '1rem',
-      right: '1rem',
-      zIndex: 550,
-      background: toast.kind === 'error' ? '#991b1b' : '#152238',
-      color: '#fff',
-      padding: '0.6rem 0.95rem',
-      borderRadius: '0.65rem',
-      fontSize: '13px',
-      maxWidth: '22rem',
-      boxShadow: 'var(--xamt-shadow-lg)',
-    }"
+    class="mn-overlay xamt-toast"
+    :class="`is-${toast.kind}`"
+    role="status"
+    aria-live="polite"
   >
     {{ toast.text }}
   </div>
 
-  <!-- Invite code / share link toast -->
-  <div
-    v-if="inviteBanner"
-    class="mn-overlay"
-    style="position: fixed; bottom: 1rem; left: 5rem; z-index: 550; background: #152238; color: #fff; padding: 0.65rem 1rem; border-radius: 0.7rem; font-size: 13px; display: flex; align-items: center; gap: 0.6rem; box-shadow: var(--xamt-shadow-lg);"
-  >
-    <span>Invite: <strong>{{ inviteBanner.code }}</strong></span>
-    <button type="button" class="xamt-icon-btn primary" style="height: 1.7rem; font-size: 11px;" @click="copyInvite(inviteBanner.url)">
+  <!-- Invite code / share link banner -->
+  <div v-if="inviteBanner" class="mn-overlay xamt-invite-banner" role="status">
+    <span class="xamt-invite-code">
+      Invite: <strong>{{ inviteBanner.code }}</strong>
+    </span>
+    <button
+      type="button"
+      class="xamt-icon-btn primary xamt-invite-copy"
+      @click="copyInvite(inviteBanner.url)"
+    >
       Copy Link
     </button>
-    <button type="button" style="background: transparent; border: 0; color: #93c5fd; cursor: pointer;" @click="inviteBanner = null">×</button>
+    <button
+      type="button"
+      class="xamt-invite-close"
+      aria-label="Close"
+      @click="inviteBanner = null"
+    >
+      ×
+    </button>
   </div>
 
   <!-- Gallery Lightbox -->

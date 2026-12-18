@@ -7,6 +7,7 @@ const props = defineProps<{
   members: ServerMember[];
   currentUserId: string;
   myRole?: 'owner' | 'admin' | 'member';
+  busy?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -42,15 +43,17 @@ function canKick(m: ServerMember): boolean {
       <span class="mn-text">ᠭᠡᠰᠢᠭᠦᠳ</span>
       <span class="xamt-member-count">{{ members.length }}</span>
       <button type="button" class="xamt-icon-btn xamt-member-close" aria-label="Close" @click="emit('close')">
-        ×
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <line x1="18" y1="6" x2="6" y2="18" />
+          <line x1="6" y1="6" x2="18" y2="18" />
+        </svg>
       </button>
     </div>
 
     <div class="xamt-member-list" data-mn-scroll-x>
       <div v-for="m in members" :key="m.user_id" class="xamt-member-row">
         <div
-          class="xamt-avatar xamt-avatar--msg"
-          style="width: 1.9rem; height: 1.9rem; font-size: 11px;"
+          class="xamt-avatar xamt-avatar--msg xamt-member-avatar"
           :style="{ background: colorFor(m.user_id) }"
         >
           {{ initialFor(m) }}
@@ -63,28 +66,40 @@ function canKick(m: ServerMember): boolean {
           {{ m.display_name || m.username }}
         </span>
 
-        <span v-if="m.role !== 'member'" class="xamt-role-tag">{{ m.role }}</span>
+        <span v-if="m.role !== 'member'" class="xamt-role-tag" :class="`is-${m.role}`">{{ m.role }}</span>
 
-        <div v-if="myRole === 'owner' || canKick(m)" class="xamt-member-actions">
+        <div v-if="(myRole === 'owner' && m.user_id !== currentUserId && m.role !== 'owner') || canKick(m)" class="xamt-member-actions">
           <button
             v-if="myRole === 'owner' && m.user_id !== currentUserId && m.role !== 'owner'"
             type="button"
-            class="xamt-icon-btn"
-            style="min-width: 1.5rem; height: 1.5rem; font-size: 10px;"
+            class="xamt-icon-btn xamt-member-action-btn"
+            :class="{ active: m.role === 'admin' }"
+            :disabled="busy"
             :title="m.role === 'admin' ? 'Demote to member' : 'Promote to admin'"
             @click="emit('toggleAdmin', m)"
           >
-            {{ m.role === 'admin' ? '↓' : '★' }}
+            <svg v-if="m.role === 'admin'" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 5v14" />
+              <polyline points="19 12 12 19 5 12" />
+            </svg>
+            <svg v-else width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+            </svg>
           </button>
+
           <button
             v-if="canKick(m)"
             type="button"
-            class="xamt-icon-btn danger"
-            style="min-width: 1.5rem; height: 1.5rem; font-size: 12px;"
+            class="xamt-icon-btn danger xamt-member-action-btn"
+            :disabled="busy"
             title="Remove member"
             @click="emit('kick', m)"
           >
-            ×
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+              <circle cx="8.5" cy="7" r="4" />
+              <line x1="18" y1="11" x2="23" y2="11" />
+            </svg>
           </button>
         </div>
       </div>

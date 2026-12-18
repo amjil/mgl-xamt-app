@@ -4,7 +4,8 @@ import { MglIME } from 'mgl-web-ime';
 import MobileImeBar from './MobileImeBar.vue';
 
 const STORAGE_KEY = 'xamt_use_builtin_ime';
-const IME_BASE = import.meta.env.VITE_IME_BASE_URL || 'http://127.0.0.1:3003';
+const DEFAULT_HOST = typeof window !== 'undefined' ? window.location.hostname : '127.0.0.1';
+const IME_BASE = (import.meta.env.VITE_IME_BASE_URL || `http://${DEFAULT_HOST}:3003`).replace(/\/+$/, '');
 const IME_BAR_HEIGHT = 34;
 
 interface MglImeLike {
@@ -35,8 +36,20 @@ interface ActiveImeEntry {
   teardown: () => void;
 }
 
+function detectTouchMobile(): boolean {
+  if (typeof window === 'undefined') return false;
+  const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  const mobileUA = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(
+    navigator.userAgent,
+  );
+  return mobileUA || (coarse && window.innerWidth <= 900);
+}
+
 let nextInstanceId = 1;
 let activeImeEntry: ActiveImeEntry | null = null;
+const sharedUseBuiltinIme = ref(
+  typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) !== 'false' : true,
+);
 
 const props = defineProps<{
   modelValue: string;
@@ -53,7 +66,8 @@ const emit = defineEmits<{
 
 const instanceId = nextInstanceId++;
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
-const useBuiltinIme = ref(localStorage.getItem(STORAGE_KEY) !== 'false');
+const useBuiltinIme = sharedUseBuiltinIme;
+const isMobileProfile = ref(detectTouchMobile());
 const keyboardVisible = ref(false);
 const isFocused = ref(false);
 
@@ -182,6 +196,7 @@ function mountImeForThisInput(): void {
       mount: document.body,
     }) as unknown as MglImeLike;
 
+    isMobileProfile.value = ime.profile === 'mobile';
     activeImeEntry = { id: instanceId, teardown: releaseOwnership };
 
     unsubMode = ime.on('mgl-ime-mode-change', () => {
@@ -220,9 +235,14 @@ function toggleIme(): void {
   useBuiltinIme.value = !useBuiltinIme.value;
   localStorage.setItem(STORAGE_KEY, String(useBuiltinIme.value));
   if (useBuiltinIme.value) {
-    if (isFocused.value) mountImeForThisInput();
+    isFocused.value = true;
+    textareaRef.value?.focus();
+    mountImeForThisInput();
   } else {
     releaseOwnership();
+    if (isFocused.value) {
+      textareaRef.value?.focus();
+    }
   }
 }
 
@@ -248,7 +268,6 @@ function onFocus(): void {
 }
 
 function onBlur(): void {
-  // Delay slightly so tapping mgl-keyboard / MobileImeBar keeps the active owner.
   window.setTimeout(() => {
     const active = document.activeElement;
     const stillInside =
@@ -262,7 +281,7 @@ function onBlur(): void {
 
 function onKeydown(e: KeyboardEvent): void {
   if (!isFocused.value) return;
-  if (ime?.profile !== 'mobile' && !props.disabled) {
+  if (!isMobileProfile.value && !props.disabled) {
     if (e.key === 'Shift' && !e.repeat) {
       shiftDownAt = performance.now();
       shiftChorded = false;
@@ -286,7 +305,7 @@ function onKeydown(e: KeyboardEvent): void {
 }
 
 function onKeyup(e: KeyboardEvent): void {
-  if (!isFocused.value || ime?.profile === 'mobile' || props.disabled) return;
+  if (!isFocused.value || isMobileProfile.value || props.disabled) return;
   if (e.key !== 'Shift') return;
   const elapsed = performance.now() - shiftDownAt;
   const wasTap = shiftDownAt > 0 && !shiftChorded && elapsed < 300;
@@ -321,15 +340,8 @@ onMounted(() => {
   el.addEventListener('keyup', onKeyup, true);
   el.addEventListener('input', onInput);
 
-  if (props.autofocus && !props.disabled) {
-    const isTouchMobile =
-      typeof window !== 'undefined' &&
-      /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(
-        navigator.userAgent,
-      );
-    if (!isTouchMobile) {
-      el.focus();
-    }
+  if (props.autofocus && !props.disabled && !isMobileProfile.value) {
+    el.focus();
   }
 });
 
@@ -357,13 +369,14 @@ onBeforeUnmount(() => {
       spellcheck="false"
     />
     <button
+      v-if="!isMobileProfile || !useBuiltinIme"
       type="button"
       class="xamt-icon-btn bordered xamt-vfield-ime-btn"
       :class="{ active: useBuiltinIme }"
-      title="Switch built-in / system IME"
+      title="Switch built-in / system IME (Shift)"
       @click="toggleIme"
     >
-      {{ useBuiltinIme ? 'ᠮ' : 'SYS' }}
+      {{ useBuiltinIme ? 'MN' : 'SYS' }}
     </button>
 
     <MobileImeBar

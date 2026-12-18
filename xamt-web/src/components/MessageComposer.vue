@@ -28,7 +28,8 @@ const emit = defineEmits<{
   cancelReply: [];
 }>();
 
-const IME_BASE = import.meta.env.VITE_IME_BASE_URL || 'http://127.0.0.1:3003';
+const DEFAULT_HOST = typeof window !== 'undefined' ? window.location.hostname : '127.0.0.1';
+const IME_BASE = (import.meta.env.VITE_IME_BASE_URL || `http://${DEFAULT_HOST}:3003`).replace(/\/+$/, '');
 
 const editorHostRef = ref<HTMLElement | null>(null);
 const fileInputRef = ref<HTMLInputElement | null>(null);
@@ -73,7 +74,6 @@ const {
   setDisabled,
   focus,
   toggleBuiltinIme,
-  toggleMode,
   toggleEmojiPicker,
   hideKeyboard,
 } = useRichComposer(editorHostRef, {
@@ -233,22 +233,16 @@ defineExpose({ hideKeyboard, focus, addFiles });
         <button
           v-if="!isMobileProfile"
           type="button"
-          class="xamt-icon-btn bordered"
-          :class="{ active: useBuiltinIme }"
-          title="Switch built-in / system IME (Shift / Cmd+Shift+M)"
+          class="xamt-icon-btn bordered xamt-ime-status-btn"
+          :class="{
+            active: useBuiltinIme && mode === 'mongol',
+            'is-latin': useBuiltinIme && mode === 'latin',
+          }"
+          :title="useBuiltinIme ? 'Built-in IME ON (Click: switch to SYS · Shift tap: MN/LAT)' : 'System IME (Click or Shift tap: enable built-in Mongolian IME)'"
           @click="toggleBuiltinIme"
         >
-          {{ useBuiltinIme ? 'MN' : 'SYS' }}
-        </button>
-
-        <button
-          v-if="useBuiltinIme && !isMobileProfile"
-          type="button"
-          class="xamt-icon-btn bordered"
-          title="Switch MN / LAT (Shift tap)"
-          @click="toggleMode"
-        >
-          {{ mode === 'latin' ? 'LAT' : 'MN' }}
+          <span v-if="useBuiltinIme && mode === 'mongol'" class="xamt-ime-glyph">ᠮ</span>
+          <span v-else>{{ useBuiltinIme ? 'LAT' : 'SYS' }}</span>
         </button>
 
         <button

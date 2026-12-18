@@ -68,6 +68,7 @@ const emit = defineEmits<{
           v-for="ch in channels"
           :key="ch.channel_id"
           class="xamt-channel-wrap"
+          :class="{ 'is-active': ch.channel_id === activeChannelId }"
         >
           <button
             type="button"
@@ -79,24 +80,38 @@ const emit = defineEmits<{
             @click="emit('select', ch.channel_id)"
           >
             <span class="xamt-channel-hash">#</span>
-            <span>{{ ch.name }}</span>
+            <span class="xamt-channel-label">{{ ch.name }}</span>
             <span v-if="(unreadByChannel[ch.channel_id] ?? 0) > 0" class="xamt-unread-dot">
               {{ unreadByChannel[ch.channel_id] > 9 ? '9+' : unreadByChannel[ch.channel_id] }}
             </span>
           </button>
 
-          <button
+          <div
             v-if="server && (server.my_role === 'owner' || server.my_role === 'admin') && ch.channel_id === activeChannelId"
-            type="button"
-            class="xamt-channel-edit-btn"
-            title="ᠰᠤᠪᠠᠭ ᠵᠠᠰᠠᠬᠤ"
-            @click.stop="emit('editChannel', ch)"
+            class="xamt-channel-item-actions"
           >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 20h9" />
-              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-            </svg>
-          </button>
+            <button
+              type="button"
+              class="xamt-channel-edit-btn"
+              title="ᠰᠤᠪᠠᠭ ᠵᠠᠰᠠᠬᠤ (Edit Channel)"
+              @click.stop="emit('editChannel', ch)"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="xamt-channel-edit-btn"
+              title="ᠡᠸᠡᠨᠲ ᠬᠣᠯᠪᠣᠬᠤ (Event Routes)"
+              @click.stop="emit('manageIntegrations')"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
     </div>
