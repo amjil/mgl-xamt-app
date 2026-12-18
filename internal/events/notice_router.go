@@ -28,6 +28,7 @@ type RoutesFile struct {
 
 type RouteRule struct {
 	Name             string   `json:"name"`
+	Label            string   `json:"label,omitempty"`
 	Stream           string   `json:"stream"`
 	Subjects         []string `json:"subjects"`
 	TargetChannelIDs []string `json:"target_channel_ids,omitempty"`
@@ -37,6 +38,54 @@ type RouteRule struct {
 	BodyTemplate     string   `json:"body_template,omitempty"`
 	LinkField        string   `json:"link_field,omitempty"`
 	LinkLabel        string   `json:"link_label,omitempty"`
+}
+
+// AvailableSubject represents a concrete event-bus subject exposed for channel binding presets.
+type AvailableSubject struct {
+	Subject string `json:"subject"`
+	Label   string `json:"label"`
+	Stream  string `json:"stream"`
+}
+
+// AvailableSubjects extracts deduplicated concrete subjects from loaded routes.
+// Wildcard NATS patterns ('*', '>') are skipped because channel_integrations binds concrete subjects.
+func (f *RoutesFile) AvailableSubjects() []AvailableSubject {
+	if f == nil || len(f.Routes) == 0 {
+		return []AvailableSubject{}
+	}
+
+	seen := make(map[string]struct{})
+	out := make([]AvailableSubject, 0)
+	for _, r := range f.Routes {
+		label := strings.TrimSpace(r.Label)
+		if label == "" {
+			label = strings.TrimSpace(r.Name)
+		}
+		stream := strings.TrimSpace(r.Stream)
+		for _, raw := range r.Subjects {
+			subj := strings.TrimSpace(raw)
+			if subj == "" {
+				continue
+			}
+			if err := event.ValidateSubject(subj); err != nil {
+				continue
+			}
+			if _, exists := seen[subj]; exists {
+				continue
+			}
+			seen[subj] = struct{}{}
+			displayLabel := label
+			if displayLabel == "" {
+				displayLabel = subj
+			}
+			out = append(out, AvailableSubject{
+				Subject: subj,
+				Label:   displayLabel,
+				Stream:  stream,
+			})
+		}
+	}
+	return out
 }
 
 type compiledRule struct {

@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { useXamtWorkspace } from '../composables/useXamtWorkspace';
-import type { ChannelIntegration, ReplyRef, ServerMember, UserProfile, XamtChannel } from '../api/xamt';
+import type {
+  AvailableEventSubject,
+  ChannelIntegration,
+  ReplyRef,
+  ServerMember,
+  UserProfile,
+  XamtChannel,
+} from '../api/xamt';
 import { copyText } from '../utils/clipboard';
 import ServerRail from './ServerRail.vue';
 import ChannelRail from './ChannelRail.vue';
@@ -45,6 +52,39 @@ const modalBusy = ref(false);
 const toast = ref<{ text: string; kind: 'error' | 'info' } | null>(null);
 const inviteBanner = ref<{ code: string; url: string } | null>(null);
 const integrations = ref<ChannelIntegration[]>([]);
+const availableSubjects = ref<AvailableEventSubject[]>([]);
+const bindingPresetSubject = ref('');
+
+function isMongolianText(text: string): boolean {
+  return /[\u1800-\u18AF]/.test(text);
+}
+
+function isSubjectBound(subject: string): boolean {
+  return integrations.value.some((i) => i.event_subject === subject);
+}
+
+async function applyPresetSubject(subject: string): Promise<void> {
+  if (!ws.activeChannelId.value || modalBusy.value || isSubjectBound(subject)) return;
+  primaryField.value = subject;
+  modalBusy.value = true;
+  bindingPresetSubject.value = subject;
+  modalError.value = '';
+  try {
+    const created = await ws.api.bindEventSubject(ws.activeChannelId.value, subject);
+    integrations.value = [
+      ...integrations.value.filter((i) => i.integration_id !== created.integration_id),
+      created,
+    ];
+    primaryField.value = '';
+    showToast(`Bound ${subject}`);
+  } catch (err) {
+    modalError.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    bindingPresetSubject.value = '';
+    modalBusy.value = false;
+  }
+}
+
 const lightbox = ref<{ urls: string[]; index: number } | null>(null);
 
 interface ConfirmDialogState {
@@ -233,11 +273,29 @@ async function openIntegrationsModal(): Promise<void> {
   modalError.value = '';
   primaryField.value = '';
   try {
-    integrations.value = await ws.api.listIntegrations(ws.activeChannelId.value);
+    const [bound, presets] = await Promise.all([
+      ws.api.listIntegrations(ws.activeChannelId.value),
+      ws.api.listEventSubjects().catch(() => [] as AvailableEventSubject[]),
+    ]);
+    integrations.value = bound;
+    availableSubjects.value = presets;
     modalMode.value = 'integrations';
   } catch (err) {
     showError(err);
   }
+}
+
+function onAsciiInput(e: Event): void {
+  const el = e.target as HTMLTextAreaElement;
+  const cleaned = el.value.replace(/[\r\n]+/g, '');
+  if (el.value !== cleaned) el.value = cleaned;
+  primaryField.value = cleaned;
+}
+
+function onAsciiKeydown(e: KeyboardEvent): void {
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+  e.preventDefault();
+  void submitModal();
 }
 
 async function submitModal(): Promise<void> {
@@ -728,48 +786,98 @@ function isMongolianModal(mode: ModalKind): boolean {
           </div>
         </form>
 
-        <!-- Latin ASCII form (Invite code / Event bus subject) -->
+        <!-- Latin ASCII form (Invite code / Event bus subject) in native vertical-lr layout -->
         <form
           v-else
           class="xamt-sheet-form"
           @submit.prevent="submitModal"
         >
-          <div class="xamt-sheet-fields xamt-sheet-fields--latin">
-            <label class="xamt-latin-field-label">
-              {{ modalMode === 'integrations' ? 'Event Subject' : 'Invite Code / URL' }}
-            </label>
-            <input
-              v-model="primaryField"
-              type="text"
-              class="xamt-field-input"
-              :disabled="modalBusy"
-              :placeholder="modalMode === 'integrations' ? 'mgl.<domain>.<aggregate>.<event>' : 'Invite code or URL...'"
-              required
-            />
+          <div class="xamt-sheet-fields" data-mn-scroll-x>
+            <div class="xamt-vform-col">
+              <label class="xamt-vform-label mn-text">
+                {{ modalMode === 'integrations' ? 'ᠡᠸᠡᠨᠲ ᠰᠡᠳᠦᠪ' : 'ᠤᠷᠢᠯᠭ᠎ᠠ ᠺᠣᠳ᠋' }}
+              </label>
+              <div class="xamt-vfield-wrap">
+                <textarea
+                  :value="primaryField"
+                  class="xamt-vfield-input xamt-vfield-input--ascii"
+                  :disabled="modalBusy"
+                  :placeholder="modalMode === 'integrations' ? 'mgl.nomio.card.submitted' : 'CODE / https://...'"
+                  autocapitalize="off"
+                  autocomplete="off"
+                  autocorrect="off"
+                  spellcheck="false"
+                  enterkeyhint="done"
+                  required
+                  @input="onAsciiInput"
+                  @keydown="onAsciiKeydown"
+                />
+              </div>
+            </div>
 
             <p v-if="modalError" class="xamt-sheet-error" role="alert">
               {{ modalError }}
             </p>
 
-            <ul
-              v-if="modalMode === 'integrations' && integrations.length"
-              class="xamt-sheet-integrations"
+            <div
+              v-if="modalMode === 'integrations' && availableSubjects.length > 0"
+              class="xamt-vform-col xamt-preset-col"
             >
-              <li
-                v-for="item in integrations"
-                :key="item.integration_id"
-                class="xamt-sheet-integration-row"
-              >
-                <code>{{ item.event_subject }}</code>
+              <span class="xamt-vform-label mn-text">ᠲᠦᠷᠭᠡᠨ ᠰᠣᠩᠭᠣᠯᠲᠠ</span>
+              <div class="xamt-preset-list">
                 <button
+                  v-for="preset in availableSubjects"
+                  :key="preset.subject"
                   type="button"
-                  class="xamt-icon-btn danger"
-                  @click="removeIntegration(item.integration_id)"
+                  class="xamt-preset-chip"
+                  :class="{
+                    'is-bound': isSubjectBound(preset.subject),
+                    'is-loading': bindingPresetSubject === preset.subject,
+                  }"
+                  :disabled="modalBusy || isSubjectBound(preset.subject)"
+                  :title="`${preset.stream ? `[${preset.stream}] ` : ''}${preset.subject}`"
+                  @click="applyPresetSubject(preset.subject)"
                 >
-                  ×
+                  <span
+                    class="xamt-preset-label"
+                    :class="isMongolianText(preset.label) ? 'mn-text' : 'xamt-preset-label--latin'"
+                  >
+                    {{ preset.label }}
+                  </span>
+                  <code class="xamt-preset-subject">{{ preset.subject }}</code>
+                  <span class="xamt-preset-state" aria-hidden="true">
+                    {{
+                      isSubjectBound(preset.subject) ? '✓' :
+                      bindingPresetSubject === preset.subject ? '…' : '+'
+                    }}
+                  </span>
                 </button>
-              </li>
-            </ul>
+              </div>
+            </div>
+
+            <div
+              v-if="modalMode === 'integrations' && integrations.length"
+              class="xamt-vform-col xamt-sheet-integrations-col"
+            >
+              <span class="xamt-vform-label mn-text">ᠬᠣᠯᠪᠣᠭᠳᠠᠭᠰᠠᠨ</span>
+              <ul class="xamt-sheet-integrations">
+                <li
+                  v-for="item in integrations"
+                  :key="item.integration_id"
+                  class="xamt-sheet-integration-row"
+                >
+                  <code class="xamt-integration-code">{{ item.event_subject }}</code>
+                  <button
+                    type="button"
+                    class="xamt-icon-btn danger xamt-integration-remove"
+                    aria-label="Remove"
+                    @click="removeIntegration(item.integration_id)"
+                  >
+                    ×
+                  </button>
+                </li>
+              </ul>
+            </div>
           </div>
 
           <div class="xamt-sheet-actions">

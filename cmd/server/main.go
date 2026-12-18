@@ -68,6 +68,12 @@ func main() {
 	serverSvc := server.NewService(pool, msgCli, logger)
 	channelSvc := channel.NewService(pool, msgCli)
 
+	routesCfg, err := events.LoadRoutesFile(cfg.EventRoutesConfig)
+	if err != nil {
+		logger.Error("load event routes failed", "error", err)
+		os.Exit(1)
+	}
+
 	var bus *busclient.Client
 	if cfg.EventBusEnabled {
 		bus, err = busclient.Connect(busconfig.Config{
@@ -89,18 +95,21 @@ func main() {
 			os.Exit(1)
 		}
 
-		routesCfg, err := events.LoadRoutesFile(cfg.EventRoutesConfig)
-		if err != nil {
-			logger.Error("load event routes failed", "error", err)
-			os.Exit(1)
-		}
 		if err := events.RegisterNoticeRoutes(ctx, bus, pool, msgCli, routesCfg, logger); err != nil {
 			logger.Error("register notice routes failed", "error", err)
 			os.Exit(1)
 		}
 	}
 
-	router := httpapi.NewRouter(pool, oauthH, verifier, serverSvc, channelSvc, cfg.AllowedOrigins)
+	router := httpapi.NewRouter(
+		pool,
+		oauthH,
+		verifier,
+		serverSvc,
+		channelSvc,
+		routesCfg.AvailableSubjects(),
+		cfg.AllowedOrigins,
+	)
 	srv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           router,

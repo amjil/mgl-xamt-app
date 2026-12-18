@@ -2373,31 +2373,22 @@ body,
   -webkit-overflow-scrolling: touch;
 }
 
-.xamt-sheet-fields--latin {
-  writing-mode: horizontal-tb;
-  -webkit-writing-mode: horizontal-tb;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: flex-start;
-  gap: 0.65rem;
-  overflow-x: hidden;
+/* Native vertical-lr sideways ASCII input (Invite code / Event subject) */
+.xamt-vfield-input--ascii {
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: sideways;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, var(--mn-font-ui), monospace;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: nowrap;
   overflow-y: auto;
-  padding: 0.15rem 0.25rem 0.15rem 0;
+  overflow-x: hidden;
 }
 
-.xamt-latin-field-label {
-  font-family: var(--mn-font-ui);
-  font-size: 12px;
-  font-weight: 600;
+.xamt-vfield-input--ascii::placeholder {
   color: var(--mn-muted);
-}
-
-.xamt-sheet-fields--latin .xamt-field-input {
-  flex: 0 0 auto;
-  width: 100%;
-  height: 2.55rem;
-  box-sizing: border-box;
+  opacity: 0.6;
 }
 
 .xamt-vform-col {
@@ -2483,25 +2474,160 @@ body,
   box-sizing: border-box;
 }
 
-.xamt-sheet-fields--latin .xamt-sheet-error {
-  text-orientation: mixed;
-  max-block-size: none;
-  word-break: break-word;
+.xamt-sheet-integrations-col {
+  min-height: 0;
 }
 
 .xamt-sheet-integrations {
-  margin: 0.25rem 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
+  height: 100%;
+  display: flex;
+  flex-direction: column; /* left -> right in vertical-lr */
+  align-items: stretch;
+  gap: 0.45rem;
 }
 
 .xamt-sheet-integration-row {
+  flex: 0 0 auto;
+  width: 2.55rem;
+  height: 100%;
   display: flex;
-  justify-content: space-between;
+  flex-direction: row; /* top -> bottom in vertical-lr */
   align-items: center;
-  padding: 0.45rem 0;
-  border-top: 1px solid var(--mn-line);
+  justify-content: space-between;
+  gap: 0.45rem;
+  padding: 0.55rem 0.35rem;
+  border-radius: 0.65rem;
+  background: var(--xamt-elevated-bg);
+  border: 1px solid var(--mn-line-strong);
+  box-sizing: border-box;
+}
+
+.xamt-integration-code {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: sideways;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 13px;
+  color: var(--mn-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xamt-integration-remove {
+  flex: 0 0 auto;
+  writing-mode: horizontal-tb;
+  width: 1.7rem;
+  min-width: 1.7rem;
+  height: 1.7rem;
+  padding: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+/* Quick event-subject preset cards in vertical-lr sheet */
+.xamt-preset-col {
+  min-height: 0;
+}
+
+.xamt-preset-list {
+  height: 100%;
+  display: flex;
+  flex-direction: column; /* left -> right in vertical-lr */
+  align-items: stretch;
+  gap: 0.45rem;
+}
+
+.xamt-preset-chip {
+  flex: 0 0 auto;
+  width: 3.1rem;
+  height: 100%;
+  padding: 0.55rem 0.35rem;
+  border-radius: 0.68rem;
+  border: 1px solid var(--mn-line-strong);
+  background: var(--mn-surface);
+  color: var(--mn-text);
+  display: flex;
+  flex-direction: row; /* top -> bottom in vertical-lr */
+  align-items: center;
+  gap: 0.45rem;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.xamt-preset-chip:hover:not(:disabled) {
+  background: #eff6ff;
+  border-color: var(--mn-accent);
+}
+
+.xamt-preset-chip.is-bound {
+  background: #dbeafe;
+  border-color: rgba(37, 99, 235, 0.38);
+  color: var(--mn-accent-deep);
+  cursor: default;
+}
+
+.xamt-preset-chip.is-loading {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.xamt-preset-label {
+  flex: 0 0 auto;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.xamt-preset-label--latin {
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: sideways;
+  font-family: var(--mn-font-ui);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.xamt-preset-subject {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: sideways;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--mn-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xamt-preset-state {
+  flex: 0 0 auto;
+  writing-mode: horizontal-tb;
+  width: 1.45rem;
+  height: 1.45rem;
+  border-radius: 999px;
+  background: var(--xamt-elevated-bg);
+  color: var(--mn-accent);
+  font-family: var(--mn-font-ui);
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.xamt-preset-chip.is-bound .xamt-preset-state {
+  background: var(--mn-accent);
+  color: #ffffff;
 }
 
 .xamt-sheet-actions {

@@ -16,17 +16,19 @@ import (
 
 	"xamt/internal/auth"
 	"xamt/internal/channel"
+	"xamt/internal/events"
 	"xamt/internal/server"
 )
 
 const maxJSONBodyBytes = 64 << 10
 
 type Server struct {
-	db         *pgxpool.Pool
-	oauthH     *auth.OAuthHandler
-	verifier   *auth.Verifier
-	serverSvc  *server.Service
-	channelSvc *channel.Service
+	db            *pgxpool.Pool
+	oauthH        *auth.OAuthHandler
+	verifier      *auth.Verifier
+	serverSvc     *server.Service
+	channelSvc    *channel.Service
+	eventSubjects []events.AvailableSubject
 }
 
 func NewRouter(
@@ -35,14 +37,16 @@ func NewRouter(
 	verifier *auth.Verifier,
 	serverSvc *server.Service,
 	channelSvc *channel.Service,
+	eventSubjects []events.AvailableSubject,
 	allowedOrigins []string,
 ) http.Handler {
 	s := &Server{
-		db:         db,
-		oauthH:     oauthH,
-		verifier:   verifier,
-		serverSvc:  serverSvc,
-		channelSvc: channelSvc,
+		db:            db,
+		oauthH:        oauthH,
+		verifier:      verifier,
+		serverSvc:     serverSvc,
+		channelSvc:    channelSvc,
+		eventSubjects: eventSubjects,
 	}
 
 	r := chi.NewRouter()
@@ -87,6 +91,8 @@ func NewRouter(
 		r.Delete("/channels/{channel_id}/integrations/{integration_id}", s.handleUnbindIntegration)
 		r.Post("/channels/{channel_id}/reactions/batch", s.handleBatchReactions)
 		r.Post("/channels/{channel_id}/messages/{message_id}/reactions/toggle", s.handleToggleReaction)
+
+		r.Get("/events/subjects", s.handleListEventSubjects)
 
 		// Batch user profiles for rendering chat message authors
 		r.Post("/users/batch", s.handleBatchUsers)
@@ -332,6 +338,14 @@ func (s *Server) handleListIntegrations(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		handleErr(w, err)
 		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *Server) handleListEventSubjects(w http.ResponseWriter, _ *http.Request) {
+	items := s.eventSubjects
+	if items == nil {
+		items = []events.AvailableSubject{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }

@@ -40,6 +40,12 @@ export interface ChannelIntegration {
   created_at: string
 }
 
+export interface AvailableEventSubject {
+  subject: string
+  label: string
+  stream: string
+}
+
 export interface ServerInvite {
   code: string
   server_id: string
@@ -176,6 +182,14 @@ export class XamtApiClient {
     const res = await this.request<{ items: ChannelIntegration[] }>(
       "GET",
       `/api/v1/channels/${channelId}/integrations`
+    )
+    return res.items ?? []
+  }
+
+  async listEventSubjects(): Promise<AvailableEventSubject[]> {
+    const res = await this.request<{ items: AvailableEventSubject[] }>(
+      "GET",
+      "/api/v1/events/subjects"
     )
     return res.items ?? []
   }

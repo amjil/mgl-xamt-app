@@ -66,3 +66,34 @@ func TestMatchNATSSubject(t *testing.T) {
 		}
 	}
 }
+
+func TestRoutesFile_AvailableSubjects(t *testing.T) {
+	t.Parallel()
+
+	cfg := &RoutesFile{
+		Routes: []RouteRule{
+			{
+				Name:     "nomio_review",
+				Label:    "ᠨᠣᠮᠢᠣ ᠬᠢᠨᠠᠯᠲᠠ",
+				Stream:   "MGL_NOMIO",
+				Subjects: []string{"mgl.nomio.review.submitted", "mgl.nomio.>", "mgl.nomio.*.deleted"},
+			},
+			{
+				Name:     "nomio_publish",
+				Stream:   "MGL_NOMIO",
+				Subjects: []string{"mgl.nomio.review.submitted", "mgl.nomio.post.published"},
+			},
+		},
+	}
+
+	got := cfg.AvailableSubjects()
+	if len(got) != 2 {
+		t.Fatalf("len(AvailableSubjects) = %d, want 2: %+v", len(got), got)
+	}
+	if got[0].Subject != "mgl.nomio.review.submitted" || got[0].Label != "ᠨᠣᠮᠢᠣ ᠬᠢᠨᠠᠯᠲᠠ" {
+		t.Fatalf("unexpected first subject: %+v", got[0])
+	}
+	if got[1].Subject != "mgl.nomio.post.published" || got[1].Label != "nomio_publish" {
+		t.Fatalf("unexpected second subject: %+v", got[1])
+	}
+}
