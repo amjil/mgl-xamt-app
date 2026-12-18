@@ -548,6 +548,13 @@ body,
   word-break: break-word;
 }
 
+.xamt-msg-body,
+.xamt-rich-render,
+.xamt-rich-render .block-wrapper,
+.xamt-rich-render .block-content {
+  max-inline-size: 100%;
+}
+
 .xamt-msg-recalled {
   margin: 0;
   font-size: 15px;
@@ -1001,10 +1008,10 @@ body,
     height: 2.3rem;
   }
 
-  /* Touch devices: show recall button cleanly without needing hover */
+  /* Touch devices: show actions only when message is tap-selected */
   @media (hover: none) {
-    .xamt-msg-actions {
-      opacity: 0.85;
+    .xamt-msg-item.is-selected .xamt-msg-actions {
+      opacity: 1;
       pointer-events: auto;
     }
   }
@@ -1175,5 +1182,404 @@ body,
     flex: 0 0 auto;
     width: 100%;
     max-height: 9.5rem;
+  }
+}
+
+/* ---------- Channel unread badge & edit button ---------- */
+
+.xamt-channel-wrap {
+  display: inline-flex;
+  flex-direction: row; /* top -> bottom in vertical-lr */
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.xamt-channel-item.unread {
+  color: var(--mn-text);
+  font-weight: 600;
+}
+
+.xamt-unread-dot {
+  writing-mode: horizontal-tb;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.28rem;
+  border-radius: 999px;
+  background: var(--mn-accent);
+  color: #ffffff;
+  font-family: var(--mn-font-ui);
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.xamt-channel-edit-btn {
+  writing-mode: horizontal-tb;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: transparent;
+  color: var(--mn-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.xamt-channel-edit-btn:hover {
+  background: rgba(37, 99, 235, 0.12);
+  color: var(--mn-accent-deep);
+}
+
+/* ---------- Timeline wrapper, date divider, reply quote & jump-to-latest ---------- */
+
+.xamt-timeline-wrap {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.xamt-date-divider {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: row; /* top -> bottom in vertical-lr */
+  align-items: center;
+  justify-content: center;
+  padding-block: 0.65rem;
+  position: relative;
+}
+
+.xamt-date-divider::before {
+  content: "";
+  position: absolute;
+  top: 0.75rem;
+  bottom: 0.75rem;
+  left: 50%;
+  width: 1px;
+  background: var(--mn-line-strong);
+}
+
+.xamt-date-pill {
+  position: relative;
+  z-index: 1;
+  padding: 0.45rem 0.28rem;
+  border-radius: 999px;
+  background: var(--xamt-sidebar-bg);
+  border: 1px solid var(--mn-line);
+  color: var(--mn-muted);
+  font-size: 12px;
+}
+
+.xamt-reply-quote {
+  display: inline-flex;
+  flex-direction: row; /* top -> bottom in vertical-lr */
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.38rem;
+  border: 0;
+  border-block-start: 2.5px solid var(--mn-accent);
+  border-radius: 0.45rem;
+  background: rgba(37, 99, 235, 0.065);
+  color: var(--mn-muted);
+  font: inherit;
+  font-size: 13.5px;
+  max-inline-size: 14rem;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.xamt-reply-quote:hover {
+  background: rgba(37, 99, 235, 0.12);
+  color: var(--mn-text);
+}
+
+.xamt-reply-quote-author {
+  color: var(--mn-accent-deep);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.xamt-reply-quote-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xamt-msg-item.is-highlighted {
+  animation: xamt-pulse-highlight 1.5s ease;
+}
+
+@keyframes xamt-pulse-highlight {
+  0% { background: rgba(37, 99, 235, 0.22); }
+  100% { background: transparent; }
+}
+
+.xamt-jump-latest {
+  position: absolute;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 15;
+  height: 2.35rem;
+  min-width: 2.35rem;
+  padding: 0 0.65rem;
+  border-radius: 999px;
+  border: 1px solid rgba(37, 99, 235, 0.24);
+  background: var(--mn-surface);
+  color: var(--mn-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  box-shadow: var(--xamt-shadow-lg);
+  cursor: pointer;
+}
+
+.xamt-jump-latest:hover {
+  background: var(--mn-accent);
+  color: #ffffff;
+}
+
+.xamt-jump-count {
+  font-family: var(--mn-font-ui);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* ---------- Composer reply bar, drag state & attachment thumbnails ---------- */
+
+.xamt-composer.is-drag-over {
+  background: #e0edff;
+  outline: 2px dashed var(--mn-accent);
+  outline-offset: -4px;
+}
+
+.xamt-reply-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.3rem;
+  padding: 0.4rem 0.45rem;
+  border-radius: 0.6rem;
+  background: #e6f0fd;
+  border-left: 3px solid var(--mn-accent);
+  max-height: 5.5rem;
+  overflow: hidden;
+}
+
+.xamt-reply-bar-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  max-height: 4.6rem;
+  overflow: hidden;
+  font-size: 12.5px;
+}
+
+.xamt-reply-bar-author {
+  color: var(--mn-accent-deep);
+  font-weight: 600;
+}
+
+.xamt-reply-bar-excerpt {
+  color: var(--mn-muted);
+}
+
+.xamt-pending-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.xamt-pending-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border-radius: 0.5rem;
+  border: 1px solid var(--mn-line-strong);
+  background: var(--mn-surface);
+  overflow: hidden;
+}
+
+.xamt-pending-thumb {
+  width: 2.5rem;
+  height: 2.5rem;
+  object-fit: cover;
+  display: block;
+}
+
+.xamt-pending-name {
+  font-family: var(--mn-font-ui);
+  font-size: 11px;
+  color: var(--mn-text);
+  padding: 0.3rem 1.35rem 0.3rem 0.45rem;
+  max-width: 6.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xamt-pending-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 1.15rem;
+  height: 1.15rem;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(21, 34, 56, 0.72);
+  color: #ffffff;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* ---------- Vertical Mongolian modal form & mobile keyboard lift ---------- */
+
+.xamt-modal-backdrop {
+  padding-bottom: calc(1rem + var(--xamt-kb-h, 0px));
+}
+
+.xamt-vform {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.xamt-vform-columns {
+  display: flex;
+  flex-direction: row;
+  gap: 0.85rem;
+  height: 11.5rem;
+}
+
+.xamt-vform-col {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+  gap: 0.4rem;
+}
+
+.xamt-vform-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--mn-muted);
+  padding-top: 0.25rem;
+}
+
+.xamt-vfield-wrap {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.xamt-vfield-input {
+  flex: 1 1 0;
+  width: 100%;
+  min-height: 0;
+  border-radius: 0.65rem;
+  border: 1px solid var(--mn-line-strong);
+  background: var(--xamt-elevated-bg);
+  color: var(--mn-text);
+  padding: 0.55rem 0.5rem;
+  font-size: 17px;
+  resize: none;
+  outline: none;
+}
+
+.xamt-vfield-input:focus {
+  border-color: var(--mn-accent);
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.xamt-vfield-ime-btn {
+  align-self: flex-end;
+  height: 1.6rem;
+  font-size: 11px;
+}
+
+.xamt-modal-footer {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* ---------- Member panel actions & mobile slide-in right drawer ---------- */
+
+.xamt-member-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.xamt-member-close,
+.xamt-member-backdrop {
+  display: none;
+}
+
+.xamt-member-name {
+  font-size: 13.5px;
+  color: var(--mn-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-height: 3.5rem;
+}
+
+.xamt-member-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  margin-left: auto;
+}
+
+@media (max-width: 768px) {
+  .xamt-member-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 240;
+    background: rgba(15, 28, 52, 0.35);
+    backdrop-filter: blur(2px);
+  }
+
+  .xamt-member-panel {
+    display: flex;
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 255;
+    width: min(16.5rem, 82vw);
+    height: var(--mn-vh);
+    padding-top: var(--mn-safe-top);
+    padding-bottom: var(--mn-safe-bottom);
+    box-shadow: -12px 0 36px rgba(15, 28, 52, 0.22);
+  }
+
+  .xamt-member-close {
+    display: inline-flex;
+  }
+
+  .xamt-vform-columns {
+    height: 9rem;
+  }
+
+  .xamt-reply-bar {
+    max-width: 6.5rem;
+    max-height: none;
   }
 }

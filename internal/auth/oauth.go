@@ -414,6 +414,7 @@ func (h *OAuthHandler) upsertUser(ctx context.Context, u UserProfile) error {
 		ON CONFLICT (user_id) DO UPDATE
 		SET username = EXCLUDED.username,
 		    display_name = EXCLUDED.display_name,
+		    status = 'active',
 		    updated_at = NOW()
 	`, u.UserID, u.Username, u.DisplayName)
 	return err

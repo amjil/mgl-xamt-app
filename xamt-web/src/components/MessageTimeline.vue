@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import type { UIMessage } from '@mgl-messaging';
-import type { UserProfile, XamtChannel } from '../api/xamt';
+import type { ReplyRef, UserProfile, XamtChannel } from '../api/xamt';
 import MessageColumn from './MessageColumn.vue';
 
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
@@ -16,19 +16,47 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
+  reply: [ref: ReplyRef];
+  copy: [text: string];
   retry: [clientMessageId: string];
   recall: [messageId: string];
   previewImage: [url: string];
 }>();
 
 const surfaceRef = ref<HTMLElement | null>(null);
+const selectedMsgId = ref('');
+const highlightedMsgId = ref('');
+const isAwayFromLatest = ref(false);
+const pendingNewCount = ref(0);
+
 let loadingOlder = false;
 let hasMore = true;
+let highlightTimer = 0;
 
-const decoratedMessages = computed(() =>
+function dayKey(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function formatDayLabel(key: string): string {
+  const now = new Date();
+  const today = dayKey(now.toISOString());
+  if (key === today) return 'ᠥᠨᠥᠳᠥᠷ';
+  const yesterday = dayKey(new Date(now.getTime() - 86_400_000).toISOString());
+  if (key === yesterday) return 'ᠥᠴᠦᠭᠡᠳᠦᠷ';
+  return key;
+}
+
+const timelineEntries = computed(() =>
   props.messages.map((msg, idx) => {
     const prev = idx > 0 ? props.messages[idx - 1] : null;
+    const curDay = dayKey(msg.created_at);
+    const prevDay = prev ? dayKey(prev.created_at) : '';
+    const dateDivider = curDay && curDay !== prevDay ? formatDayLabel(curDay) : '';
+
     const grouped =
+      !dateDivider &&
       Boolean(prev) &&
       prev!.sender_id === msg.sender_id &&
       prev!.message_type !== 'notice' &&
@@ -36,26 +64,62 @@ const decoratedMessages = computed(() =>
       !prev!.deleted_at &&
       !msg.deleted_at &&
       Math.abs(Date.parse(msg.created_at) - Date.parse(prev!.created_at)) <= GROUP_WINDOW_MS;
-    return { msg, grouped };
+
+    return { msg, grouped, dateDivider };
   }),
 );
 
-function scrollToLatest(): void {
+function scrollToLatest(smooth = false): void {
   const el = surfaceRef.value;
   if (!el) return;
-  el.scrollLeft = el.scrollWidth;
+  if (smooth) {
+    el.scrollTo({ left: el.scrollWidth, behavior: 'smooth' });
+  } else {
+    el.scrollLeft = el.scrollWidth;
+  }
+  isAwayFromLatest.value = false;
+  pendingNewCount.value = 0;
+}
+
+function jumpToMessage(messageId: string): void {
+  const el = surfaceRef.value;
+  if (!el) return;
+  const target = el.querySelector<HTMLElement>(`[data-msg-id="${CSS.escape(messageId)}"]`);
+  if (!target) return;
+  target.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  highlightedMsgId.value = messageId;
+  window.clearTimeout(highlightTimer);
+  highlightTimer = window.setTimeout(() => {
+    highlightedMsgId.value = '';
+  }, 1600);
+}
+
+function toggleSelectMessage(messageId: string): void {
+  selectedMsgId.value = selectedMsgId.value === messageId ? '' : messageId;
 }
 
 async function handleScroll(): Promise<void> {
   const el = surfaceRef.value;
-  if (!el || loadingOlder || !hasMore) return;
+  const targetChannelId = props.channel?.channel_id;
+  if (!el || !targetChannelId) return;
+
+  const distFromEnd = el.scrollWidth - (el.scrollLeft + el.clientWidth);
+  isAwayFromLatest.value = distFromEnd > 280;
+  if (!isAwayFromLatest.value) {
+    pendingNewCount.value = 0;
+  }
+
+  if (loadingOlder || !hasMore) return;
   if (el.scrollLeft < 80 && props.messages.length > 0) {
     loadingOlder = true;
     const prevWidth = el.scrollWidth;
     const prevLeft = el.scrollLeft;
     try {
-      hasMore = await props.loadOlder();
+      const more = await props.loadOlder();
+      if (props.channel?.channel_id !== targetChannelId) return;
+      hasMore = more;
       await nextTick();
+      if (props.channel?.channel_id !== targetChannelId) return;
       el.scrollLeft = prevLeft + (el.scrollWidth - prevWidth);
     } finally {
       loadingOlder = false;
@@ -67,6 +131,9 @@ watch(
   () => props.channel?.channel_id,
   async () => {
     hasMore = true;
+    selectedMsgId.value = '';
+    pendingNewCount.value = 0;
+    isAwayFromLatest.value = false;
     await nextTick();
     scrollToLatest();
   },
@@ -77,42 +144,82 @@ watch(
   async (nextLen, prevLen) => {
     const el = surfaceRef.value;
     if (!el || nextLen <= prevLen) return;
-    const nearEnd = el.scrollWidth - (el.scrollLeft + el.clientWidth) < 240;
-    if (nearEnd || prevLen === 0) {
+    const nearEnd = el.scrollWidth - (el.scrollLeft + el.clientWidth) < 260;
+    const newest = props.messages[nextLen - 1];
+    if (nearEnd || prevLen === 0 || newest?.sender_id === props.currentUserId) {
       await nextTick();
       scrollToLatest();
+    } else {
+      pendingNewCount.value += nextLen - prevLen;
+      isAwayFromLatest.value = true;
     }
   },
 );
+
+onBeforeUnmount(() => {
+  window.clearTimeout(highlightTimer);
+});
 </script>
 
 <template>
-  <main
-    ref="surfaceRef"
-    class="mn-surface xamt-timeline"
-    data-mn-drag
-    @scroll.passive="handleScroll"
-  >
-    <div class="mn-surface-inner mn-columns xamt-timeline-inner">
-      <!-- Channel welcome column on the left start of the vertical stream -->
-      <section v-if="channel" class="xamt-channel-hero">
-        <div class="xamt-hero-badge">#</div>
-        <h2 class="xamt-hero-title mn-text">{{ channel.name }}</h2>
-        <p v-if="channel.topic" class="xamt-hero-topic mn-text">{{ channel.topic }}</p>
-      </section>
+  <div class="xamt-timeline-wrap">
+    <main
+      ref="surfaceRef"
+      class="mn-surface xamt-timeline"
+      data-mn-drag
+      @scroll.passive="handleScroll"
+      @click="selectedMsgId = ''"
+    >
+      <div class="mn-surface-inner mn-columns xamt-timeline-inner">
+        <section v-if="channel" class="xamt-channel-hero">
+          <div class="xamt-hero-badge">#</div>
+          <h2 class="xamt-hero-title mn-text">{{ channel.name }}</h2>
+          <p v-if="channel.topic" class="xamt-hero-topic mn-text">{{ channel.topic }}</p>
+        </section>
 
-      <MessageColumn
-        v-for="{ msg, grouped } in decoratedMessages"
-        :key="msg.message_id"
-        :message="msg"
-        :author="usersById[msg.sender_id]"
-        :is-mine="msg.sender_id === currentUserId"
-        :grouped="grouped"
-        :resolve-attachment-u-r-l="resolveAttachmentURL"
-        @retry="emit('retry', $event)"
-        @recall="emit('recall', $event)"
-        @preview-image="emit('previewImage', $event)"
-      />
-    </div>
-  </main>
+        <section v-else class="xamt-channel-hero">
+          <div class="xamt-hero-badge">ᠬ</div>
+          <h2 class="xamt-hero-title mn-text">ᠬᠠᠮᠲᠤ</h2>
+          <p class="xamt-hero-topic mn-text">ᠰᠧᠷᠸᠧᠷ ᠪᠤᠶᠤ ᠰᠤᠪᠠᠭ ᠰᠣᠩᠭᠣᠭᠠᠷᠠᠢ᠃</p>
+        </section>
+
+        <template v-for="{ msg, grouped, dateDivider } in timelineEntries" :key="msg.message_id">
+          <div v-if="dateDivider" class="xamt-date-divider" role="separator">
+            <span class="xamt-date-pill mn-text">{{ dateDivider }}</span>
+          </div>
+
+          <MessageColumn
+            :message="msg"
+            :author="usersById[msg.sender_id]"
+            :is-mine="msg.sender_id === currentUserId"
+            :grouped="grouped"
+            :selected="selectedMsgId === msg.message_id"
+            :highlighted="highlightedMsgId === msg.message_id"
+            :resolve-attachment-u-r-l="resolveAttachmentURL"
+            @select="toggleSelectMessage"
+            @reply="emit('reply', $event)"
+            @copy="emit('copy', $event)"
+            @jump-to="jumpToMessage"
+            @retry="emit('retry', $event)"
+            @recall="emit('recall', $event)"
+            @preview-image="emit('previewImage', $event)"
+          />
+        </template>
+      </div>
+    </main>
+
+    <!-- Floating jump-to-latest pill on the right edge when scrolled into history -->
+    <button
+      v-if="isAwayFromLatest && channel"
+      type="button"
+      class="xamt-jump-latest"
+      title="Jump to latest messages"
+      @click="scrollToLatest(true)"
+    >
+      <span v-if="pendingNewCount > 0" class="xamt-jump-count">{{ pendingNewCount }}</span>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="9 18 15 12 9 6" />
+      </svg>
+    </button>
+  </div>
 </template>

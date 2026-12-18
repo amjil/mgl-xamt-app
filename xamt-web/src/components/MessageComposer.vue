@@ -1,13 +1,30 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { onBeforeUnmount, ref, watch } from 'vue';
+import type { ReplyRef } from '../api/xamt';
 import { useRichComposer } from '../composables/useRichComposer';
+
+export interface ComposerSendPayload {
+  text: string;
+  html?: string;
+  isRich: boolean;
+  files: File[];
+  replyTo?: ReplyRef | null;
+}
+
+interface PendingAttachment {
+  id: string;
+  file: File;
+  previewUrl?: string;
+}
 
 const props = defineProps<{
   disabled: boolean;
+  replyTo: ReplyRef | null;
+  sendMessage: (payload: ComposerSendPayload) => Promise<boolean>;
 }>();
 
 const emit = defineEmits<{
-  send: [payload: { text: string; html?: string; isRich: boolean; files: File[] }];
+  cancelReply: [];
 }>();
 
 const IME_BASE = import.meta.env.VITE_IME_BASE_URL || 'http://127.0.0.1:3003';
@@ -15,9 +32,34 @@ const IME_BASE = import.meta.env.VITE_IME_BASE_URL || 'http://127.0.0.1:3003';
 const editorHostRef = ref<HTMLElement | null>(null);
 const fileInputRef = ref<HTMLInputElement | null>(null);
 const emojiBtnRef = ref<HTMLButtonElement | null>(null);
-const pendingFiles = ref<File[]>([]);
+const pendingItems = ref<PendingAttachment[]>([]);
 const showFormatBar = ref(false);
 const sending = ref(false);
+const dragOver = ref(false);
+
+function addFiles(incoming: File[]): void {
+  const remain = Math.max(0, 5 - pendingItems.value.length);
+  if (remain === 0) return;
+  const added: PendingAttachment[] = incoming.slice(0, remain).map((file) => ({
+    id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    file,
+    previewUrl: file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined,
+  }));
+  pendingItems.value = [...pendingItems.value, ...added];
+}
+
+function removePending(id: string): void {
+  const target = pendingItems.value.find((p) => p.id === id);
+  if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+  pendingItems.value = pendingItems.value.filter((p) => p.id !== id);
+}
+
+function clearPending(): void {
+  for (const item of pendingItems.value) {
+    if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+  }
+  pendingItems.value = [];
+}
 
 const {
   useBuiltinIme,
@@ -27,6 +69,7 @@ const {
   getPayload,
   clear,
   setDisabled,
+  focus,
   toggleBuiltinIme,
   toggleMode,
   toggleEmojiPicker,
@@ -36,6 +79,7 @@ const {
   baseUrl: IME_BASE,
   initialDisabled: props.disabled,
   onSend: () => void submit(),
+  onPasteFiles: addFiles,
 });
 
 watch(
@@ -44,22 +88,33 @@ watch(
   { immediate: true },
 );
 
+watch(
+  () => props.replyTo,
+  (val) => {
+    if (val) focus();
+  },
+);
+
 async function submit(): Promise<void> {
   if (props.disabled || sending.value) return;
   const payload = getPayload();
-  const files = [...pendingFiles.value];
+  const files = pendingItems.value.map((p) => p.file);
   if (!payload.text && files.length === 0) return;
 
   sending.value = true;
   try {
-    emit('send', {
+    const ok = await props.sendMessage({
       text: payload.text,
       html: payload.html,
       isRich: payload.isRich,
       files,
+      replyTo: props.replyTo,
     });
-    clear();
-    pendingFiles.value = [];
+    if (ok) {
+      clear();
+      clearPending();
+      if (props.replyTo) emit('cancelReply');
+    }
   } finally {
     sending.value = false;
   }
@@ -68,20 +123,62 @@ async function submit(): Promise<void> {
 function onFilesSelected(e: Event): void {
   const input = e.target as HTMLInputElement;
   if (!input.files) return;
-  pendingFiles.value = [...pendingFiles.value, ...Array.from(input.files)].slice(0, 5);
+  addFiles(Array.from(input.files));
   input.value = '';
 }
 
-defineExpose({ hideKeyboard });
+function onDrop(e: DragEvent): void {
+  dragOver.value = false;
+  if (props.disabled || !e.dataTransfer?.files?.length) return;
+  addFiles(Array.from(e.dataTransfer.files));
+}
+
+onBeforeUnmount(() => {
+  clearPending();
+});
+
+defineExpose({ hideKeyboard, focus, addFiles });
 </script>
 
 <template>
-  <section class="xamt-composer" :class="{ 'has-format-bar': showFormatBar }">
-    <div v-if="pendingFiles.length > 0" class="xamt-attach-badge">
-      <span>{{ pendingFiles.length }} file(s)</span>
-      <button type="button" class="xamt-icon-btn" style="min-width: 1.4rem; height: 1.4rem;" @click="pendingFiles = []">
+  <section
+    class="xamt-composer"
+    :class="{ 'has-format-bar': showFormatBar, 'is-drag-over': dragOver }"
+    @dragover.prevent="dragOver = !disabled"
+    @dragleave="dragOver = false"
+    @drop.prevent="onDrop"
+  >
+    <!-- Active reply preview bar -->
+    <div v-if="replyTo" class="xamt-reply-bar">
+      <div class="xamt-reply-bar-info">
+        <span class="xamt-reply-bar-author mn-text">↩ {{ replyTo.author_name }}</span>
+        <span v-if="replyTo.excerpt" class="xamt-reply-bar-excerpt mn-text">{{ replyTo.excerpt }}</span>
+      </div>
+      <button
+        type="button"
+        class="xamt-icon-btn"
+        style="min-width: 1.5rem; height: 1.5rem;"
+        title="Cancel reply (Esc)"
+        @click="emit('cancelReply')"
+      >
         ×
       </button>
+    </div>
+
+    <!-- Pending attachment chips with thumbnail preview & individual remove -->
+    <div v-if="pendingItems.length > 0" class="xamt-pending-list">
+      <div v-for="item in pendingItems" :key="item.id" class="xamt-pending-chip">
+        <img v-if="item.previewUrl" :src="item.previewUrl" class="xamt-pending-thumb" alt="" />
+        <span v-else class="xamt-pending-name">{{ item.file.name }}</span>
+        <button
+          type="button"
+          class="xamt-pending-remove"
+          title="Remove"
+          @click="removePending(item.id)"
+        >
+          ×
+        </button>
+      </div>
     </div>
 
     <div class="xamt-composer-box xamt-rich-host-wrap">

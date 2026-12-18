@@ -325,6 +325,91 @@ func (s *Service) RemoveMember(ctx context.Context, actorID, serverID, targetUse
 	return nil
 }
 
+func (s *Service) Update(ctx context.Context, actorID, serverID uuid.UUID, name, description string) (*Server, error) {
+	role, err := s.requireRole(ctx, actorID, serverID, "admin")
+	if err != nil {
+		return nil, err
+	}
+
+	name = strings.TrimSpace(name)
+	if name == "" || len([]rune(name)) > 100 {
+		return nil, ErrInvalidInput
+	}
+
+	var srv Server
+	err = s.db.QueryRow(ctx, `
+		UPDATE servers
+		SET name = $2, description = $3
+		WHERE server_id = $1 AND archived_at IS NULL
+		RETURNING server_id, name, description, icon_image_id, owner_id, created_at
+	`, serverID, name, strings.TrimSpace(description)).Scan(
+		&srv.ServerID, &srv.Name, &srv.Description, &srv.IconImageID, &srv.OwnerID, &srv.CreatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	srv.MyRole = role
+	return &srv, nil
+}
+
+func (s *Service) Archive(ctx context.Context, actorID, serverID uuid.UUID) error {
+	if _, err := s.requireRole(ctx, actorID, serverID, "owner"); err != nil {
+		return err
+	}
+
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	tag, err := tx.Exec(ctx, `
+		UPDATE servers SET archived_at = NOW()
+		WHERE server_id = $1 AND archived_at IS NULL
+	`, serverID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE channels SET archived_at = NOW()
+		WHERE server_id = $1 AND archived_at IS NULL
+	`, serverID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Service) UpdateMemberRole(ctx context.Context, actorID, serverID, targetUserID uuid.UUID, newRole string) error {
+	if _, err := s.requireRole(ctx, actorID, serverID, "owner"); err != nil {
+		return err
+	}
+	if actorID == targetUserID {
+		return ErrForbidden
+	}
+	if newRole != "admin" && newRole != "member" {
+		return ErrInvalidInput
+	}
+
+	tag, err := s.db.Exec(ctx, `
+		UPDATE server_members
+		SET role = $3
+		WHERE server_id = $1 AND user_id = $2 AND role <> 'owner'
+	`, serverID, targetUserID, newRole)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 func (s *Service) requireRole(ctx context.Context, userID, serverID uuid.UUID, minRole string) (string, error) {
 	var role string
 	err := s.db.QueryRow(ctx, `

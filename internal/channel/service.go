@@ -151,6 +151,42 @@ func (s *Service) Archive(ctx context.Context, actorID, channelID uuid.UUID) err
 	return err
 }
 
+func (s *Service) Update(ctx context.Context, actorID, channelID uuid.UUID, name, topic string) (*Channel, error) {
+	serverID, err := s.serverIDOfChannel(ctx, channelID)
+	if err != nil {
+		return nil, err
+	}
+	role, err := s.memberRole(ctx, actorID, serverID)
+	if err != nil {
+		return nil, err
+	}
+	if role != "owner" && role != "admin" {
+		return nil, ErrForbidden
+	}
+
+	name = strings.TrimSpace(name)
+	if name == "" || len([]rune(name)) > 100 {
+		return nil, ErrInvalidInput
+	}
+
+	var ch Channel
+	err = s.db.QueryRow(ctx, `
+		UPDATE channels
+		SET name = $2, topic = $3
+		WHERE channel_id = $1 AND archived_at IS NULL
+		RETURNING channel_id, server_id, messaging_conversation_id, name, topic, position, created_at
+	`, channelID, name, strings.TrimSpace(topic)).Scan(
+		&ch.ChannelID, &ch.ServerID, &ch.MessagingConversationID, &ch.Name, &ch.Topic, &ch.Position, &ch.CreatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &ch, nil
+}
+
 // BindEventSubject binds any valid mgl-event-bus concrete subject to receive notices in channelID.
 func (s *Service) BindEventSubject(ctx context.Context, actorID, channelID uuid.UUID, eventSubject string) (*Integration, error) {
 	eventSubject = strings.TrimSpace(eventSubject)

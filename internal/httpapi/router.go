@@ -68,7 +68,10 @@ func NewRouter(
 		// Servers & Invites
 		r.Get("/servers", s.handleListServers)
 		r.Post("/servers", s.handleCreateServer)
+		r.Patch("/servers/{server_id}", s.handleUpdateServer)
+		r.Delete("/servers/{server_id}", s.handleArchiveServer)
 		r.Get("/servers/{server_id}/members", s.handleListMembers)
+		r.Patch("/servers/{server_id}/members/{user_id}", s.handleUpdateMemberRole)
 		r.Delete("/servers/{server_id}/members/{user_id}", s.handleRemoveMember)
 		r.Post("/servers/{server_id}/invites", s.handleCreateInvite)
 		r.Post("/invites/{code}/join", s.handleJoinInvite)
@@ -76,6 +79,7 @@ func NewRouter(
 		// Channels & Generic Event Bindings
 		r.Get("/servers/{server_id}/channels", s.handleListChannels)
 		r.Post("/servers/{server_id}/channels", s.handleCreateChannel)
+		r.Patch("/channels/{channel_id}", s.handleUpdateChannel)
 		r.Delete("/channels/{channel_id}", s.handleArchiveChannel)
 		r.Get("/channels/{channel_id}/integrations", s.handleListIntegrations)
 		r.Post("/channels/{channel_id}/integrations", s.handleBindIntegration)
@@ -117,6 +121,43 @@ func (s *Server) handleCreateServer(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, srv)
 }
 
+func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request) {
+	uid, _ := auth.UserIDFromContext(r.Context())
+	serverID, err := uuid.Parse(chi.URLParam(r, "server_id"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid server_id")
+		return
+	}
+	var req struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+	}
+	if err := decodeJSON(w, r, &req, false); err != nil {
+		writeDecodeErr(w, err)
+		return
+	}
+	srv, err := s.serverSvc.Update(r.Context(), uid, serverID, req.Name, req.Description)
+	if err != nil {
+		handleErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, srv)
+}
+
+func (s *Server) handleArchiveServer(w http.ResponseWriter, r *http.Request) {
+	uid, _ := auth.UserIDFromContext(r.Context())
+	serverID, err := uuid.Parse(chi.URLParam(r, "server_id"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid server_id")
+		return
+	}
+	if err := s.serverSvc.Archive(r.Context(), uid, serverID); err != nil {
+		handleErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) handleListMembers(w http.ResponseWriter, r *http.Request) {
 	uid, _ := auth.UserIDFromContext(r.Context())
 	serverID, err := uuid.Parse(chi.URLParam(r, "server_id"))
@@ -130,6 +171,28 @@ func (s *Server) handleListMembers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *Server) handleUpdateMemberRole(w http.ResponseWriter, r *http.Request) {
+	uid, _ := auth.UserIDFromContext(r.Context())
+	serverID, err := uuid.Parse(chi.URLParam(r, "server_id"))
+	targetID, err2 := uuid.Parse(chi.URLParam(r, "user_id"))
+	if err != nil || err2 != nil {
+		writeErr(w, http.StatusBadRequest, "invalid uuid")
+		return
+	}
+	var req struct {
+		Role string `json:"role"`
+	}
+	if err := decodeJSON(w, r, &req, false); err != nil {
+		writeDecodeErr(w, err)
+		return
+	}
+	if err := s.serverSvc.UpdateMemberRole(r.Context(), uid, serverID, targetID, req.Role); err != nil {
+		handleErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleRemoveMember(w http.ResponseWriter, r *http.Request) {
@@ -216,6 +279,29 @@ func (s *Server) handleCreateChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, ch)
+}
+
+func (s *Server) handleUpdateChannel(w http.ResponseWriter, r *http.Request) {
+	uid, _ := auth.UserIDFromContext(r.Context())
+	channelID, err := uuid.Parse(chi.URLParam(r, "channel_id"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid channel_id")
+		return
+	}
+	var req struct {
+		Name  string `json:"name"`
+		Topic string `json:"topic"`
+	}
+	if err := decodeJSON(w, r, &req, false); err != nil {
+		writeDecodeErr(w, err)
+		return
+	}
+	ch, err := s.channelSvc.Update(r.Context(), uid, channelID, req.Name, req.Topic)
+	if err != nil {
+		handleErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ch)
 }
 
 func (s *Server) handleArchiveChannel(w http.ResponseWriter, r *http.Request) {

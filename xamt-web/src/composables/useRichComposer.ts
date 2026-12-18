@@ -359,7 +359,12 @@ function hasRichFormatting(nodes: EditorBlockNode[]): boolean {
 
 export function useRichComposer(
   hostRef: Ref<HTMLElement | null>,
-  opts: { baseUrl: string; initialDisabled?: boolean; onSend: () => void },
+  opts: {
+    baseUrl: string;
+    initialDisabled?: boolean;
+    onSend: () => void;
+    onPasteFiles?: (files: File[]) => void;
+  },
 ) {
   const useBuiltinIme = ref(localStorage.getItem(STORAGE_KEY) !== 'false');
   const mode = ref<'mongol' | 'latin'>('mongol');
@@ -524,10 +529,14 @@ export function useRichComposer(
   }
 
   function clear(): void {
+    const wasFocused = Boolean(editorContentEl?.contains(document.activeElement));
     ime?.core.dismissComposition();
     editorApi?.setBlocks([{ type: 'paragraph', html: '', text: '', children: [] }], { resetHistory: true });
     hasContent.value = false;
     syncMobileInputMode();
+    if (wasFocused && !pendingDisabled) {
+      editorApi?.focus();
+    }
   }
 
   function setDisabled(disabled: boolean): void {
@@ -561,6 +570,7 @@ export function useRichComposer(
 
     editorContentEl.addEventListener('keydown', onEditorKeydown, true);
     editorContentEl.addEventListener('focusin', onEditorFocusIn);
+    editorContentEl.addEventListener('paste', onEditorPaste, true);
     window.addEventListener('keydown', onGlobalKeydown, true);
 
     const adapter = createBlockScopedAdapter(editorContentEl, editorApi);
@@ -614,10 +624,20 @@ export function useRichComposer(
     applyPreference();
   });
 
+  function onEditorPaste(e: ClipboardEvent): void {
+    if (pendingDisabled || !opts.onPasteFiles) return;
+    const items = e.clipboardData?.files;
+    if (!items || items.length === 0) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    opts.onPasteFiles(Array.from(items));
+  }
+
   onBeforeUnmount(() => {
     if (rafId) cancelAnimationFrame(rafId);
     editorContentEl?.removeEventListener('keydown', onEditorKeydown, true);
     editorContentEl?.removeEventListener('focusin', onEditorFocusIn);
+    editorContentEl?.removeEventListener('paste', onEditorPaste, true);
     window.removeEventListener('keydown', onGlobalKeydown, true);
     ime?.keyboardEl?.removeEventListener('mgl-ime-keyboard-show', onKbShow);
     ime?.keyboardEl?.removeEventListener('mgl-ime-keyboard-hide', onKbHide);
@@ -642,6 +662,9 @@ export function useRichComposer(
     getPayload,
     clear,
     setDisabled,
+    focus: () => {
+      if (!pendingDisabled) editorApi?.focus();
+    },
     toggleBuiltinIme,
     toggleMode: () => ime?.setMode(mode.value === 'mongol' ? 'latin' : 'mongol'),
     toggleEmojiPicker: (anchor?: Element) => ime?.toggleEmojiPicker(anchor),

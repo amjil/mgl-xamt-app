@@ -2,6 +2,7 @@ import { computed, reactive, ref, watch } from 'vue';
 import { useMessaging, type Attachment, type UIMessage } from '@mgl-messaging';
 import {
   XamtApiClient,
+  type ReplyRef,
   type ServerMember,
   type UserProfile,
   type XamtChannel,
@@ -17,6 +18,19 @@ const MESSAGING_BASE = (import.meta.env.VITE_MESSAGING_URL || 'http://127.0.0.1:
 interface CachedGrant {
   url: string;
   expiresAtMs: number;
+}
+
+function readMapKey(userId: string): string {
+  return `xamt_read_cursors:${userId}`;
+}
+
+function loadReadCursors(userId: string): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(readMapKey(userId));
+    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
 }
 
 export function useXamtWorkspace(
@@ -39,6 +53,7 @@ export function useXamtWorkspace(
   const usersById = reactive<Record<string, UserProfile>>({
     [currentUser.user_id]: currentUser,
   });
+  const lastReadByConv = reactive<Record<string, string>>(loadReadCursors(currentUser.user_id));
   const grantCache = new Map<string, CachedGrant>();
 
   let serverSelectSeq = 0;
@@ -58,6 +73,56 @@ export function useXamtWorkspace(
     return messaging.messagesByConv[convId] ?? [];
   });
 
+  // Unread count per channel based on loaded conversation messages vs persisted last-read message ID.
+  const unreadByChannel = computed<Record<string, number>>(() => {
+    const result: Record<string, number> = {};
+    for (const list of Object.values(channelsByServer)) {
+      for (const ch of list) {
+        if (ch.channel_id === activeChannelId.value) {
+          result[ch.channel_id] = 0;
+          continue;
+        }
+        const msgs = messaging.messagesByConv[ch.messaging_conversation_id];
+        if (!msgs || msgs.length === 0) {
+          result[ch.channel_id] = 0;
+          continue;
+        }
+        const lastReadId = lastReadByConv[ch.messaging_conversation_id];
+        if (!lastReadId) {
+          const others = msgs.filter((m) => m.sender_id !== currentUser.user_id && !m.deleted_at);
+          result[ch.channel_id] = others.length;
+          continue;
+        }
+        const idx = msgs.findIndex((m) => m.message_id === lastReadId);
+        if (idx === -1) {
+          result[ch.channel_id] = msgs.filter((m) => m.sender_id !== currentUser.user_id).length;
+        } else {
+          result[ch.channel_id] = msgs
+            .slice(idx + 1)
+            .filter((m) => m.sender_id !== currentUser.user_id && !m.deleted_at).length;
+        }
+      }
+    }
+    return result;
+  });
+
+  function persistReadCursors(): void {
+    try {
+      localStorage.setItem(readMapKey(currentUser.user_id), JSON.stringify(lastReadByConv));
+    } catch {
+      // Ignore storage quota errors.
+    }
+  }
+
+  function markConversationRead(convId: string): void {
+    const msgs = messaging.messagesByConv[convId];
+    const latest = msgs && msgs.length > 0 ? msgs[msgs.length - 1] : null;
+    if (latest && latest.delivery_status === 'sent' && lastReadByConv[convId] !== latest.message_id) {
+      lastReadByConv[convId] = latest.message_id;
+      persistReadCursors();
+    }
+  }
+
   async function ensureUsersLoaded(userIds: string[]): Promise<void> {
     const missing = Array.from(new Set(userIds)).filter((id) => id && !usersById[id]);
     if (missing.length === 0) return;
@@ -76,6 +141,10 @@ export function useXamtWorkspace(
     (list) => {
       const ids = list.map((m) => m.sender_id).filter(Boolean);
       void ensureUsersLoaded(ids);
+      const convId = activeChannel.value?.messaging_conversation_id;
+      if (convId && list.length > 0) {
+        markConversationRead(convId);
+      }
     },
     { immediate: true },
   );
@@ -112,7 +181,6 @@ export function useXamtWorkspace(
       };
     }
 
-    // Discard channel switch if the user already clicked another server while loading.
     if (seq !== serverSelectSeq) return;
 
     if (list.length > 0) {
@@ -129,18 +197,66 @@ export function useXamtWorkspace(
     if (!ch) return;
     await messaging.openConversation(ch.messaging_conversation_id);
     if (seq !== channelSelectSeq) return;
+    markConversationRead(ch.messaging_conversation_id);
   }
 
-  async function createServer(name: string): Promise<void> {
-    const srv = await api.createServer(name);
+  async function createServer(name: string, description = ''): Promise<void> {
+    const srv = await api.createServer(name, description);
     servers.value.push(srv);
     await selectServer(srv.server_id);
+  }
+
+  async function updateServer(serverId: string, name: string, description = ''): Promise<void> {
+    const updated = await api.updateServer(serverId, name, description);
+    const idx = servers.value.findIndex((s) => s.server_id === serverId);
+    if (idx !== -1) {
+      servers.value[idx] = { ...servers.value[idx], ...updated };
+    }
+  }
+
+  async function archiveServer(serverId: string): Promise<void> {
+    await api.archiveServer(serverId);
+    removeLocalServer(serverId);
+  }
+
+  async function leaveServer(serverId: string): Promise<void> {
+    await api.removeMember(serverId, currentUser.user_id);
+    removeLocalServer(serverId);
+  }
+
+  function removeLocalServer(serverId: string): void {
+    servers.value = servers.value.filter((s) => s.server_id !== serverId);
+    delete channelsByServer[serverId];
+    delete membersByServer[serverId];
+    if (activeServerId.value === serverId) {
+      if (servers.value.length > 0) {
+        void selectServer(servers.value[0].server_id);
+      } else {
+        activeServerId.value = '';
+        activeChannelId.value = '';
+      }
+    }
   }
 
   async function joinServer(code: string): Promise<void> {
     const { server_id } = await api.joinByInvite(code);
     await loadServers();
     await selectServer(server_id);
+  }
+
+  async function updateMemberRole(userId: string, role: 'admin' | 'member'): Promise<void> {
+    const sid = activeServerId.value;
+    if (!sid) return;
+    await api.updateMemberRole(sid, userId, role);
+    const list = membersByServer[sid] ?? [];
+    membersByServer[sid] = list.map((m) => (m.user_id === userId ? { ...m, role } : m));
+  }
+
+  async function kickMember(userId: string): Promise<void> {
+    const sid = activeServerId.value;
+    if (!sid) return;
+    await api.removeMember(sid, userId);
+    membersByServer[sid] = (membersByServer[sid] ?? []).filter((m) => m.user_id !== userId);
   }
 
   async function createChannel(name: string, topic = ''): Promise<void> {
@@ -151,10 +267,32 @@ export function useXamtWorkspace(
     await selectChannel(ch.channel_id);
   }
 
+  async function updateChannel(channelId: string, name: string, topic = ''): Promise<void> {
+    const updated = await api.updateChannel(channelId, name, topic);
+    const sid = updated.server_id;
+    const list = channelsByServer[sid] ?? [];
+    channelsByServer[sid] = list.map((c) => (c.channel_id === channelId ? updated : c));
+  }
+
+  async function archiveChannel(channelId: string): Promise<void> {
+    const sid = activeServerId.value;
+    if (!sid) return;
+    await api.archiveChannel(channelId);
+    const nextList = (channelsByServer[sid] ?? []).filter((c) => c.channel_id !== channelId);
+    channelsByServer[sid] = nextList;
+    if (activeChannelId.value === channelId) {
+      if (nextList.length > 0) {
+        await selectChannel(nextList[0].channel_id);
+      } else {
+        activeChannelId.value = '';
+      }
+    }
+  }
+
   async function sendChannelMessage(
     text: string,
     files: File[] = [],
-    rich?: { html?: string; isRich?: boolean },
+    opts?: { html?: string; isRich?: boolean; replyTo?: ReplyRef | null },
   ): Promise<void> {
     const convId = activeChannel.value?.messaging_conversation_id;
     if (!convId) return;
@@ -168,9 +306,12 @@ export function useXamtWorkspace(
     if (!trimmed && attachments.length === 0) return;
 
     const content: Record<string, unknown> = trimmed ? { text: trimmed } : {};
-    if (rich?.isRich && rich.html) {
+    if (opts?.isRich && opts.html) {
       content.format = 'mgl-richtext';
-      content.html = rich.html;
+      content.html = opts.html;
+    }
+    if (opts?.replyTo) {
+      content.reply_to = opts.replyTo;
     }
 
     const msgType = attachments.length > 0 && !trimmed ? attachments[0].attachment_type : 'text';
@@ -213,13 +354,21 @@ export function useXamtWorkspace(
     activeChannelId,
     activeChannel,
     activeMessages,
+    unreadByChannel,
     usersById,
     boot,
     selectServer,
     selectChannel,
     createServer,
+    updateServer,
+    archiveServer,
+    leaveServer,
     joinServer,
+    updateMemberRole,
+    kickMember,
     createChannel,
+    updateChannel,
+    archiveChannel,
     sendChannelMessage,
     loadOlder,
     resolveAttachmentURL,

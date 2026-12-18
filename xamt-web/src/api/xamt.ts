@@ -57,6 +57,13 @@ export interface ServerMember {
   joined_at: string
 }
 
+export interface ReplyRef {
+  message_id: string
+  sender_id: string
+  author_name: string
+  excerpt: string
+}
+
 const API_BASE = (import.meta.env.VITE_XAMT_API_URL || "http://127.0.0.1:4002").replace(/\/+$/, "")
 
 export function getLoginRedirectUrl(next = "/"): string {
@@ -110,6 +117,22 @@ export class XamtApiClient {
     return this.request<XamtServer>("POST", "/api/v1/servers", { name, description })
   }
 
+  updateServer(serverId: string, name: string, description = ""): Promise<XamtServer> {
+    return this.request<XamtServer>("PATCH", `/api/v1/servers/${serverId}`, { name, description })
+  }
+
+  archiveServer(serverId: string): Promise<void> {
+    return this.request<void>("DELETE", `/api/v1/servers/${serverId}`)
+  }
+
+  updateMemberRole(serverId: string, userId: string, role: "admin" | "member"): Promise<void> {
+    return this.request<void>("PATCH", `/api/v1/servers/${serverId}/members/${userId}`, { role })
+  }
+
+  removeMember(serverId: string, userId: string): Promise<void> {
+    return this.request<void>("DELETE", `/api/v1/servers/${serverId}/members/${userId}`)
+  }
+
   createInvite(serverId: string, maxUses = 0, ttlSeconds = 86400): Promise<ServerInvite> {
     return this.request<ServerInvite>("POST", `/api/v1/servers/${serverId}/invites`, {
       max_uses: maxUses,
@@ -136,6 +159,10 @@ export class XamtApiClient {
 
   createChannel(serverId: string, name: string, topic = ""): Promise<XamtChannel> {
     return this.request<XamtChannel>("POST", `/api/v1/servers/${serverId}/channels`, { name, topic })
+  }
+
+  updateChannel(channelId: string, name: string, topic = ""): Promise<XamtChannel> {
+    return this.request<XamtChannel>("PATCH", `/api/v1/channels/${channelId}`, { name, topic })
   }
 
   archiveChannel(channelId: string): Promise<void> {
