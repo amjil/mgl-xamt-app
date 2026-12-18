@@ -17,6 +17,8 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
+  createServer: [];
+  joinServer: [];
   reply: [ref: ReplyRef];
   copy: [text: string];
   toggleReaction: [payload: { messageId: string; emoji: string }];
@@ -179,10 +181,18 @@ onBeforeUnmount(() => {
           <p v-if="channel.topic" class="xamt-hero-topic mn-text">{{ channel.topic }}</p>
         </section>
 
-        <section v-else class="xamt-channel-hero">
-          <div class="xamt-hero-badge">ᠬ</div>
+        <section v-else class="xamt-channel-hero xamt-empty-hero">
+          <div class="xamt-hero-badge is-script">ᠬ</div>
           <h2 class="xamt-hero-title mn-text">ᠬᠠᠮᠲᠤ</h2>
           <p class="xamt-hero-topic mn-text">ᠰᠧᠷᠸᠧᠷ ᠪᠤᠶᠤ ᠰᠤᠪᠠᠭ ᠰᠣᠩᠭᠣᠭᠠᠷᠠᠢ᠃</p>
+          <div class="xamt-empty-actions">
+            <button type="button" class="xamt-vbtn primary mn-text" @click.stop="emit('createServer')">
+              ᠰᠧᠷᠸᠧᠷ ᠦᠦᠰᠬᠡᠬᠦ
+            </button>
+            <button type="button" class="xamt-vbtn mn-text" @click.stop="emit('joinServer')">
+              ᠤᠷᠢᠯᠭ᠎ᠠ ᠪᠠᠷ ᠣᠷᠣᠬᠤ
+            </button>
+          </div>
         </section>
 
         <template v-for="{ msg, grouped, dateDivider } in timelineEntries" :key="msg.message_id">

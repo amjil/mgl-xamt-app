@@ -1,6 +1,7 @@
 import type { Attachment } from "@mgl-messaging"
 
-const STORAGE_BASE = (import.meta.env.VITE_STORAGE_URL || "http://127.0.0.1:5000").replace(/\/+$/, "")
+const DEFAULT_HOST = typeof window !== "undefined" ? window.location.hostname : "127.0.0.1"
+const STORAGE_BASE = (import.meta.env.VITE_STORAGE_URL || `http://${DEFAULT_HOST}:5000`).replace(/\/+$/, "")
 
 export async function uploadChatAttachment(
   file: File,

@@ -26,6 +26,7 @@
   --xamt-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
   /* Dynamic offset occupied by mobile mgl-web-ime keyboard + candidate bar */
+  --xamt-ime-kb-raw: 0px;
   --xamt-kb-h: 0px;
 
   /* Synced mgl-web-ime Shadow DOM tokens */
@@ -843,7 +844,7 @@ body,
 .xamt-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 10030;
+  z-index: 500;
   background: rgba(15, 28, 52, 0.42);
   backdrop-filter: blur(4px);
   display: flex;
@@ -2088,7 +2089,7 @@ body,
 .xamt-lightbox {
   position: fixed;
   inset: 0;
-  z-index: 10060;
+  z-index: 600;
   writing-mode: horizontal-tb;
   background: rgba(10, 18, 34, 0.92);
   backdrop-filter: blur(6px);
@@ -2176,3 +2177,609 @@ body,
     display: none;
   }
 }
+
+/* ---------- Desktop send button span; compact 2x2 grid on mobile ---------- */
+
+.xamt-send-btn {
+  grid-column: span 2;
+}
+
+/* ---------- Slim accessory bar right above mobile mgl-web-ime ---------- */
+
+.xamt-ime-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: var(--xamt-ime-kb-raw, 0px);
+  z-index: 9998;
+  height: 34px;
+  padding: 0 0.5rem;
+  background: var(--mgl-ime-background, #e4edf8);
+  border-top: 1px solid var(--mgl-ime-border, #c5d7ee);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  box-sizing: border-box;
+  writing-mode: horizontal-tb;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.xamt-ime-bar__close {
+  width: 2.5rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.45rem;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--mn-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 120ms ease, transform 120ms ease;
+}
+
+.xamt-ime-bar__close:active {
+  background: var(--mgl-ime-key-active, #bad4f7);
+  transform: scale(0.94);
+}
+
+/* ---------- Mobile keyboard-open layout: hide left rail, full-width chat ---------- */
+
+@media (max-width: 768px) {
+  :root.xamt-kb-open .xamt-mobile-rail {
+    display: none;
+  }
+
+  :root.xamt-kb-open .xamt-workspace {
+    padding-left: var(--mn-safe-left);
+  }
+
+  .xamt-composer-tools {
+    width: 4.85rem;
+    gap: 0.3rem;
+  }
+
+  .xamt-composer-tools .xamt-icon-btn {
+    min-width: 0;
+    height: 2.15rem;
+  }
+
+  .xamt-send-btn {
+    grid-column: auto;
+  }
+
+  :root.xamt-kb-open .xamt-composer {
+    min-height: 5.25rem;
+    max-height: 5.6rem;
+    padding-bottom: 0.35rem;
+  }
+
+  :root.xamt-kb-open .xamt-composer.has-format-bar {
+    min-height: 7.25rem;
+    max-height: 8.75rem;
+  }
+}
+
+/* ==========================================================================
+   V3 Native Vertical Mongolian Shell Adjustments (No Horizontal Top Bar)
+   ========================================================================== */
+
+/* Channel sidebar: vertical server spine on the left + channels on the right */
+.xamt-channel-body {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+}
+
+.xamt-server-spine {
+  flex: 0 0 3rem;
+  width: 3rem;
+  height: 100%;
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+  display: flex;
+  flex-direction: row; /* top -> bottom in vertical-lr */
+  align-items: center;
+  gap: 0.65rem;
+  padding: calc(0.85rem + var(--mn-safe-top)) 0.3rem 0.75rem;
+  border-right: 1px solid var(--mn-line);
+  background: rgba(228, 237, 248, 0.42);
+  box-sizing: border-box;
+}
+
+.xamt-server-spine .xamt-server-name {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  max-height: none;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xamt-spine-actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: row; /* top -> bottom */
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.xamt-spine-actions .xamt-icon-btn {
+  writing-mode: horizontal-tb;
+}
+
+/* Workspace switches from horizontal top-bar to left vertical channel spine */
+.xamt-workspace {
+  flex-direction: row;
+}
+
+.xamt-channel-bar {
+  flex: 0 0 3.2rem;
+  width: 3.2rem;
+  height: 100%;
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+  display: flex;
+  flex-direction: row; /* top -> bottom */
+  align-items: center;
+  gap: 0.65rem;
+  padding: calc(0.85rem + var(--mn-safe-top)) 0.35rem calc(0.85rem + var(--mn-safe-bottom));
+  border-right: 1px solid var(--mn-line);
+  background: var(--xamt-elevated-bg);
+  box-sizing: border-box;
+}
+
+.xamt-channel-bar__dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+}
+
+.xamt-channel-bar__title {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--mn-text);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.xamt-channel-bar__actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: row; /* top -> bottom */
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.xamt-channel-bar__actions .xamt-icon-btn {
+  writing-mode: horizontal-tb;
+}
+
+/* Hero badge fix for Mongolian script glyph + readable body size + vertical CTA buttons */
+.xamt-hero-badge.is-script {
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  font-family: var(--mn-font-script);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.xamt-hero-title {
+  font-size: 24px;
+}
+
+.xamt-hero-topic {
+  font-size: 17.5px;
+  line-height: 1.75;
+  max-inline-size: 20rem;
+}
+
+.xamt-empty-actions {
+  display: flex;
+  flex-direction: column; /* left -> right in vertical-lr */
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin-block-start: 0.35rem;
+}
+
+.xamt-vbtn {
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+  border: 1px solid var(--mn-line-strong);
+  border-radius: 0.7rem;
+  background: var(--mn-surface);
+  color: var(--mn-text);
+  padding: 0.85rem 0.55rem;
+  font-size: 16.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease;
+}
+
+.xamt-vbtn:hover {
+  border-color: var(--mn-accent);
+  background: #eff6ff;
+  transform: translateY(-1px);
+}
+
+.xamt-vbtn.primary {
+  background: var(--mn-accent);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.24);
+}
+
+.xamt-vbtn.primary:hover {
+  background: var(--mn-accent-deep);
+}
+
+/* Vertical Mongolian placeholder inside composer box */
+.xamt-composer-box {
+  position: relative;
+}
+
+.xamt-composer-placeholder {
+  position: absolute;
+  top: 0.7rem;
+  left: 0.6rem;
+  z-index: 1;
+  pointer-events: none;
+  font-size: 17.5px;
+  color: var(--mn-muted);
+  opacity: 0.52;
+}
+
+.xamt-ime-glyph {
+  writing-mode: vertical-lr;
+  font-family: var(--mn-font-script);
+  font-size: 16px;
+  line-height: 1;
+}
+
+/* Member panel: native vertical-lr columns */
+.xamt-member-header {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.65rem 0.8rem;
+}
+
+.xamt-member-header .mn-text {
+  writing-mode: horizontal-tb;
+  font-family: var(--mn-font-ui);
+}
+
+.xamt-member-count {
+  font-family: var(--mn-font-ui);
+  font-size: 11px;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: var(--mn-accent-deep);
+}
+
+.xamt-member-list {
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+  overflow-x: auto;
+  overflow-y: hidden;
+  display: flex;
+  flex-direction: column; /* left -> right */
+  align-items: stretch;
+  gap: 0.35rem;
+  padding: 0.65rem 0.55rem;
+}
+
+.xamt-member-row {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: row; /* top -> bottom in vertical-lr */
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 0.4rem;
+  border-radius: 0.65rem;
+}
+
+.xamt-member-name {
+  font-size: 16px;
+  max-inline-size: 11rem;
+  max-height: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xamt-member-latin {
+  writing-mode: vertical-lr;
+  text-orientation: sideways;
+  font-family: var(--mn-font-ui);
+  font-size: 13px;
+}
+
+.xamt-role-tag {
+  margin-left: 0;
+  writing-mode: vertical-lr;
+  text-orientation: sideways;
+  padding: 0.35rem 0.14rem;
+}
+
+.xamt-member-actions {
+  margin-left: 0;
+  margin-inline-start: auto;
+  display: flex;
+  flex-direction: row;
+  gap: 0.2rem;
+}
+
+.xamt-member-actions .xamt-icon-btn {
+  writing-mode: horizontal-tb;
+}
+
+@media (max-width: 768px) {
+  .xamt-channel-bar {
+    display: none;
+  }
+
+  .xamt-workspace {
+    flex-direction: column;
+  }
+}
+
+/* ==========================================================================
+   V4 Left-Rail Bottom Account Menu (mgl-common-ui) & Full Vertical Spine
+   ========================================================================== */
+
+/* Fix: lock outer rail height so only .xamt-server-list scrolls; never scroll the rail itself */
+.xamt-server-rail {
+  height: 100%;
+  max-height: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.xamt-server-list {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  scrollbar-width: none;
+}
+
+.xamt-server-list::-webkit-scrollbar {
+  display: none;
+}
+
+.xamt-rail-account {
+  position: relative;
+  flex: 0 0 auto;
+  margin-top: auto;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--mn-line);
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+/* Fix: reset mgl-common-ui vertical-lr min-inline-size on the avatar trigger */
+.xamt-account-menu.mn-select-host {
+  writing-mode: horizontal-tb !important;
+  -webkit-writing-mode: horizontal-tb !important;
+  position: relative;
+  width: 2.65rem !important;
+  height: 2.65rem !important;
+  inline-size: 2.65rem !important;
+  block-size: 2.65rem !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  min-inline-size: 0 !important;
+  min-block-size: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  overflow: hidden;
+}
+
+.xamt-account-menu .mn-select-trigger {
+  writing-mode: horizontal-tb !important;
+  -webkit-writing-mode: horizontal-tb !important;
+  width: 2.65rem !important;
+  height: 2.65rem !important;
+  inline-size: 2.65rem !important;
+  block-size: 2.65rem !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  min-inline-size: 0 !important;
+  min-block-size: 0 !important;
+  max-inline-size: 2.65rem !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 50%;
+  background: transparent !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer;
+}
+
+.xamt-account-menu .mn-account-avatar {
+  width: 2.65rem;
+  height: 2.65rem;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--mn-accent), var(--mn-indigo));
+  color: #ffffff;
+  font-family: var(--mn-font-ui);
+  font-size: 14px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  object-fit: cover;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+  transition: border-radius 180ms var(--xamt-ease), transform 150ms ease;
+}
+
+.xamt-account-menu .mn-select-trigger:hover .mn-account-avatar,
+.xamt-account-menu.mn-select-host--open .mn-account-avatar {
+  border-radius: 0.85rem;
+}
+
+/* Guard against select.js inline display:flex when the menu is closed */
+.mn-select-list[hidden] {
+  display: none !important;
+}
+
+/* Pin status dot cleanly to the avatar bottom-right across desktop & mobile rail widths */
+.xamt-rail-account__dot {
+  position: absolute;
+  right: calc(50% - 1.35rem);
+  bottom: -1px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid var(--xamt-rail-bg);
+  background: #94a3b8;
+  pointer-events: none;
+}
+
+.xamt-rail-account__dot.connected {
+  background: var(--mn-success);
+}
+
+.xamt-rail-account__dot.connecting,
+.xamt-rail-account__dot.reconnecting {
+  background: #f59e0b;
+}
+
+/* Portaled mgl-common-ui vertical account menu styling */
+.mn-account-list.mn-select-list {
+  z-index: 300 !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--mn-line-strong) !important;
+  border-radius: 0.85rem !important;
+  box-shadow: var(--xamt-shadow-lg) !important;
+  height: min(14rem, calc(var(--mn-vh, 100dvh) - 3rem)) !important;
+  padding: 0.45rem !important;
+  gap: 0.3rem !important;
+}
+
+.mn-account-list .mn-select-option {
+  font-family: var(--mn-font-script);
+  font-size: 16px;
+  line-height: 1.5;
+  padding: 0.65rem 0.5rem;
+  border-radius: 0.55rem;
+  color: var(--mn-text);
+  display: inline-flex;
+  align-items: center;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.mn-account-list .mn-select-option--disabled {
+  opacity: 0.75;
+  color: var(--mn-muted);
+  cursor: default !important;
+}
+
+.mn-account-list .mn-select-option[data-value=""] {
+  font-family: var(--mn-font-ui);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--mn-text);
+  opacity: 1;
+  border-right: 1px solid var(--mn-line);
+  border-radius: 0;
+  padding-right: 0.6rem;
+}
+
+.mn-account-list .mn-select-option[data-value="logout"] {
+  color: var(--mn-danger);
+  font-weight: 600;
+}
+
+.mn-account-list .mn-select-option[data-value="logout"]:hover,
+.mn-account-list .mn-select-option[data-value="logout"].mn-select-option--active {
+  background: rgba(220, 38, 38, 0.1) !important;
+  color: var(--mn-danger);
+}
+
+/* Fix member panel header to stay vertical-lr (no horizontal Mongolian label) */
+.xamt-member-panel {
+  flex-direction: row;
+}
+
+.xamt-member-header {
+  flex: 0 0 2.65rem;
+  width: 2.65rem;
+  height: 100%;
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+  flex-direction: row; /* top -> bottom */
+  align-items: center;
+  justify-content: flex-start;
+  padding: calc(0.75rem + var(--mn-safe-top)) 0.3rem 0.75rem;
+  border-bottom: 0;
+  border-right: 1px solid var(--mn-line);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.xamt-member-header .mn-text {
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  font-family: var(--mn-font-script);
+  font-size: 16.5px;
+  font-weight: 600;
+  color: var(--mn-text);
+}
+
+.xamt-member-count {
+  writing-mode: horizontal-tb;
+}
+
+.xamt-member-close {
+  margin-inline-start: auto;
+  writing-mode: horizontal-tb;
+}
+
+/* Keep mobile drawers below portaled mgl-common-ui menu (z-index: 300) */
+@media (max-width: 768px) {
+  .xamt-drawer-backdrop,
+  .xamt-member-backdrop {
+    z-index: 140;
+  }
+
+  .xamt-nav-group {
+    z-index: 150;
+  }
+
+  .xamt-member-panel {
+    z-index: 155;
+  }
+}
+

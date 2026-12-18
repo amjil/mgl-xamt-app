@@ -62,7 +62,7 @@ func Load() (Config, error) {
 		MglIDClientSecret:    strings.TrimSpace(os.Getenv("MGL_ID_CLIENT_SECRET")),
 		MglIDRedirectURI:     strings.TrimSpace(os.Getenv("MGL_ID_REDIRECT_URI")),
 		AuthCacheTTL:         getEnvDuration("AUTH_INTROSPECT_CACHE_TTL", 30*time.Second),
-		MessagingInternalURL: strings.TrimRight(getEnv("MGL_MESSAGING_INTERNAL_URL", "http://127.0.0.1:8080"), "/"),
+		MessagingInternalURL: strings.TrimRight(getEnv("MGL_MESSAGING_INTERNAL_URL", "http://127.0.0.1:4003"), "/"),
 		MessagingServiceName: getEnv("MGL_MESSAGING_SERVICE_NAME", "xamt"),
 		MessagingToken:       strings.TrimSpace(os.Getenv("MGL_MESSAGING_SERVICE_TOKEN")),
 		SystemSenderID:       sysSender,

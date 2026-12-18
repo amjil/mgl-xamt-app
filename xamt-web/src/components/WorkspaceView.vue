@@ -120,6 +120,8 @@ function toggleMembers(): void {
 function openModal(mode: 'createServer' | 'joinServer' | 'createChannel'): void {
   composerRef.value?.hideKeyboard();
   drawerOpen.value = false;
+  showMembers.value = false;
+  editingChannel.value = null;
   primaryField.value = '';
   secondaryField.value = '';
   modalError.value = '';
@@ -415,9 +417,12 @@ function isMongolianModal(mode: ModalKind): boolean {
       <ServerRail
         :servers="ws.servers.value"
         :active-server-id="ws.activeServerId.value"
+        :user="user"
+        :connection-state="ws.messaging.connectionState.value"
         @select="handleSelectServer"
         @create="openModal('createServer')"
         @join="openModal('joinServer')"
+        @logout="emit('logout')"
       />
 
       <ChannelRail
@@ -425,8 +430,6 @@ function isMongolianModal(mode: ModalKind): boolean {
         :channels="ws.activeChannels.value"
         :active-channel-id="ws.activeChannelId.value"
         :unread-by-channel="ws.unreadByChannel.value"
-        :user="user"
-        :connection-state="ws.messaging.connectionState.value"
         @select="handleSelectChannel"
         @create-channel="openModal('createChannel')"
         @edit-channel="openEditChannelModal"
@@ -434,26 +437,29 @@ function isMongolianModal(mode: ModalKind): boolean {
         @leave-server="handleLeaveServer"
         @create-invite="handleCreateInvite"
         @manage-integrations="openIntegrationsModal"
-        @logout="emit('logout')"
       />
     </div>
 
-    <!-- Main Discord-like chat workspace -->
+    <!-- Main Discord-like chat workspace (vertical-lr native: left channel bar | timeline | composer | members) -->
     <div class="xamt-workspace">
-      <header class="xamt-topbar">
-        <div class="xamt-topbar-left">
-          <span class="xamt-conn-pill">
-            <span class="xamt-status-dot" :class="ws.messaging.connectionState.value" />
-            <span>{{ ws.messaging.connectionState.value }}</span>
-          </span>
+      <aside class="xamt-channel-bar" aria-label="Channel bar">
+        <span
+          class="xamt-status-dot xamt-channel-bar__dot"
+          :class="ws.messaging.connectionState.value"
+          :title="ws.messaging.connectionState.value"
+        />
+
+        <div class="xamt-channel-bar__title mn-text" :title="ws.activeChannel.value?.topic || ws.activeChannel.value?.name">
+          <span v-if="ws.activeChannel.value" class="xamt-channel-hash">#</span>
+          <span>{{ ws.activeChannel.value?.name || 'ᠬᠠᠮᠲᠤ' }}</span>
         </div>
 
-        <div class="xamt-topbar-right">
+        <div class="xamt-channel-bar__actions">
           <button
             v-if="ws.activeChannel.value && ws.activeServer.value && (ws.activeServer.value.my_role === 'owner' || ws.activeServer.value.my_role === 'admin')"
             type="button"
             class="xamt-icon-btn"
-            title="Edit Channel"
+            title="ᠰᠤᠪᠠᠭ ᠵᠠᠰᠠᠬᠤ (Edit Channel)"
             @click="openEditChannelModal(ws.activeChannel.value)"
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -475,10 +481,11 @@ function isMongolianModal(mode: ModalKind): boolean {
           </button>
 
           <button
+            v-if="ws.activeServer.value"
             type="button"
             class="xamt-icon-btn"
             :class="{ active: showMembers }"
-            title="Toggle member list"
+            title="ᠭᠡᠰᠢᠭᠦᠳ (Members)"
             @click="toggleMembers"
           >
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -489,7 +496,7 @@ function isMongolianModal(mode: ModalKind): boolean {
             </svg>
           </button>
         </div>
-      </header>
+      </aside>
 
       <div class="xamt-main">
         <MessageTimeline
@@ -500,6 +507,8 @@ function isMongolianModal(mode: ModalKind): boolean {
           :current-user-id="user.user_id"
           :load-older="ws.loadOlder"
           :resolve-attachment-u-r-l="ws.resolveAttachmentURL"
+          @create-server="openModal('createServer')"
+          @join-server="openModal('joinServer')"
           @reply="replyTarget = $event"
           @copy="handleCopyMessage"
           @toggle-reaction="handleToggleReaction"
@@ -530,111 +539,113 @@ function isMongolianModal(mode: ModalKind): boolean {
   </div>
 
   <!-- Modals -->
-  <div v-if="modalMode" class="mn-overlay xamt-modal-backdrop" @click.self="modalMode = ''">
-    <div class="xamt-modal" :class="{ 'is-vertical-form': isMongolianModal(modalMode) }">
-      <h3 style="margin: 0 0 0.85rem; font-size: 15px; color: var(--mn-text);">
-        {{
-          modalMode === 'createServer' ? 'Create Server' :
-          modalMode === 'editServer' ? 'Server Settings' :
-          modalMode === 'joinServer' ? 'Join Server' :
-          modalMode === 'createChannel' ? 'Create Channel' :
-          modalMode === 'editChannel' ? 'Channel Settings' :
-          'Bind Event Subject'
-        }}
-      </h3>
+  <Teleport to="body">
+    <div v-if="modalMode" class="mn-overlay xamt-modal-backdrop" @click.self="modalMode = ''">
+      <div class="xamt-modal" :class="{ 'is-vertical-form': isMongolianModal(modalMode) }">
+        <h3 style="margin: 0 0 0.85rem; font-size: 15px; color: var(--mn-text);">
+          {{
+            modalMode === 'createServer' ? 'Create Server' :
+            modalMode === 'editServer' ? 'Server Settings' :
+            modalMode === 'joinServer' ? 'Join Server' :
+            modalMode === 'createChannel' ? 'Create Channel' :
+            modalMode === 'editChannel' ? 'Channel Settings' :
+            'Bind Event Subject'
+          }}
+        </h3>
 
-      <!-- Native Traditional Mongolian vertical-lr form for Server & Channel names/topics -->
-      <form v-if="isMongolianModal(modalMode)" class="xamt-vform" @submit.prevent="submitModal">
-        <div class="xamt-vform-columns">
-          <div class="xamt-vform-col">
-            <label class="xamt-vform-label mn-text">ᠨᠡᠷ᠎ᠡ</label>
-            <VerticalTextInput
-              v-model="primaryField"
-              :disabled="modalBusy"
-              :autofocus="true"
-              placeholder="ᠨᠡᠷ᠎ᠡ ᠪᠢᠴᠢᠬᠦ…"
-              @submit="submitModal"
-            />
+        <!-- Native Traditional Mongolian vertical-lr form for Server & Channel names/topics -->
+        <form v-if="isMongolianModal(modalMode)" class="xamt-vform" @submit.prevent="submitModal">
+          <div class="xamt-vform-columns">
+            <div class="xamt-vform-col">
+              <label class="xamt-vform-label mn-text">ᠨᠡᠷ᠎ᠡ</label>
+              <VerticalTextInput
+                v-model="primaryField"
+                :disabled="modalBusy"
+                :autofocus="true"
+                placeholder="ᠨᠡᠷ᠎ᠡ ᠪᠢᠴᠢᠬᠦ…"
+                @submit="submitModal"
+              />
+            </div>
+
+            <div class="xamt-vform-col">
+              <label class="xamt-vform-label mn-text">
+                {{ modalMode === 'createChannel' || modalMode === 'editChannel' ? 'ᠰᠡᠳᠦᠪ' : 'ᠲᠠᠢᠯᠪᠤᠷᠢ' }}
+              </label>
+              <VerticalTextInput
+                v-model="secondaryField"
+                :disabled="modalBusy"
+                :multiline="true"
+                placeholder="ᠲᠠᠢᠯᠪᠤᠷᠢ…"
+              />
+            </div>
           </div>
 
-          <div class="xamt-vform-col">
-            <label class="xamt-vform-label mn-text">
-              {{ modalMode === 'createChannel' || modalMode === 'editChannel' ? 'ᠰᠡᠳᠦᠪ' : 'ᠲᠠᠢᠯᠪᠤᠷᠢ' }}
-            </label>
-            <VerticalTextInput
-              v-model="secondaryField"
+          <p v-if="modalError" style="margin: 0; font-size: 12.5px; color: var(--mn-danger);">
+            {{ modalError }}
+          </p>
+
+          <div class="xamt-modal-footer">
+            <button
+              v-if="modalMode === 'editChannel'"
+              type="button"
+              class="xamt-icon-btn danger bordered"
               :disabled="modalBusy"
-              :multiline="true"
-              placeholder="ᠲᠠᠢᠯᠪᠤᠷᠢ…"
-            />
-          </div>
-        </div>
-
-        <p v-if="modalError" style="margin: 0; font-size: 12.5px; color: var(--mn-danger);">
-          {{ modalError }}
-        </p>
-
-        <div class="xamt-modal-footer">
-          <button
-            v-if="modalMode === 'editChannel'"
-            type="button"
-            class="xamt-icon-btn danger bordered"
-            :disabled="modalBusy"
-            @click="handleDeleteChannel"
-          >
-            Archive Channel
-          </button>
-          <button
-            v-else-if="modalMode === 'editServer' && ws.activeServer.value?.my_role === 'owner'"
-            type="button"
-            class="xamt-icon-btn danger bordered"
-            :disabled="modalBusy"
-            @click="handleArchiveServer"
-          >
-            Archive Server
-          </button>
-          <div style="margin-left: auto; display: flex; gap: 0.45rem;">
-            <button type="button" class="xamt-icon-btn bordered" @click="modalMode = ''">Cancel</button>
-            <button type="submit" class="xamt-icon-btn primary" style="padding: 0 1rem;" :disabled="modalBusy || !primaryField.trim()">
-              Save
+              @click="handleDeleteChannel"
+            >
+              Archive Channel
             </button>
+            <button
+              v-else-if="modalMode === 'editServer' && ws.activeServer.value?.my_role === 'owner'"
+              type="button"
+              class="xamt-icon-btn danger bordered"
+              :disabled="modalBusy"
+              @click="handleArchiveServer"
+            >
+              Archive Server
+            </button>
+            <div style="margin-left: auto; display: flex; gap: 0.45rem;">
+              <button type="button" class="xamt-icon-btn bordered" @click="modalMode = ''">Cancel</button>
+              <button type="submit" class="xamt-icon-btn primary" style="padding: 0 1rem;" :disabled="modalBusy || !primaryField.trim()">
+                Save
+              </button>
+            </div>
           </div>
-        </div>
-      </form>
-
-      <!-- Latin ASCII form for Invite Codes & Event Bus Subjects -->
-      <template v-else>
-        <form style="display: flex; gap: 0.5rem;" @submit.prevent="submitModal">
-          <input
-            v-model="primaryField"
-            type="text"
-            class="xamt-field-input"
-            :disabled="modalBusy"
-            :placeholder="modalMode === 'integrations' ? 'mgl.<domain>.<aggregate>.<event>' : 'Invite code or URL...'"
-            required
-          />
-          <button type="submit" class="xamt-icon-btn primary" style="height: auto; padding: 0 1rem;" :disabled="modalBusy">
-            OK
-          </button>
         </form>
 
-        <p v-if="modalError" style="margin: 0.6rem 0 0; font-size: 12.5px; color: var(--mn-danger);">
-          {{ modalError }}
-        </p>
+        <!-- Latin ASCII form for Invite Codes & Event Bus Subjects -->
+        <template v-else>
+          <form style="display: flex; gap: 0.5rem;" @submit.prevent="submitModal">
+            <input
+              v-model="primaryField"
+              type="text"
+              class="xamt-field-input"
+              :disabled="modalBusy"
+              :placeholder="modalMode === 'integrations' ? 'mgl.<domain>.<aggregate>.<event>' : 'Invite code or URL...'"
+              required
+            />
+            <button type="submit" class="xamt-icon-btn primary" style="height: auto; padding: 0 1rem;" :disabled="modalBusy">
+              OK
+            </button>
+          </form>
 
-        <ul v-if="modalMode === 'integrations' && integrations.length" style="margin: 0.9rem 0 0; padding: 0; list-style: none;">
-          <li
-            v-for="item in integrations"
-            :key="item.integration_id"
-            style="display: flex; justify-content: space-between; align-items: center; padding: 0.4rem 0; border-top: 1px solid var(--mn-line); font-size: 13px;"
-          >
-            <code>{{ item.event_subject }}</code>
-            <button type="button" class="xamt-icon-btn danger" @click="removeIntegration(item.integration_id)">×</button>
-          </li>
-        </ul>
-      </template>
+          <p v-if="modalError" style="margin: 0.6rem 0 0; font-size: 12.5px; color: var(--mn-danger);">
+            {{ modalError }}
+          </p>
+
+          <ul v-if="modalMode === 'integrations' && integrations.length" style="margin: 0.9rem 0 0; padding: 0; list-style: none;">
+            <li
+              v-for="item in integrations"
+              :key="item.integration_id"
+              style="display: flex; justify-content: space-between; align-items: center; padding: 0.4rem 0; border-top: 1px solid var(--mn-line); font-size: 13px;"
+            >
+              <code>{{ item.event_subject }}</code>
+              <button type="button" class="xamt-icon-btn danger" @click="removeIntegration(item.integration_id)">×</button>
+            </li>
+          </ul>
+        </template>
+      </div>
     </div>
-  </div>
+  </Teleport>
 
   <!-- Toast -->
   <div
@@ -644,7 +655,7 @@ function isMongolianModal(mode: ModalKind): boolean {
       position: 'fixed',
       top: '1rem',
       right: '1rem',
-      zIndex: 10050,
+      zIndex: 550,
       background: toast.kind === 'error' ? '#991b1b' : '#152238',
       color: '#fff',
       padding: '0.6rem 0.95rem',
@@ -661,7 +672,7 @@ function isMongolianModal(mode: ModalKind): boolean {
   <div
     v-if="inviteBanner"
     class="mn-overlay"
-    style="position: fixed; bottom: 1rem; left: 5rem; z-index: 10040; background: #152238; color: #fff; padding: 0.65rem 1rem; border-radius: 0.7rem; font-size: 13px; display: flex; align-items: center; gap: 0.6rem; box-shadow: var(--xamt-shadow-lg);"
+    style="position: fixed; bottom: 1rem; left: 5rem; z-index: 550; background: #152238; color: #fff; padding: 0.65rem 1rem; border-radius: 0.7rem; font-size: 13px; display: flex; align-items: center; gap: 0.6rem; box-shadow: var(--xamt-shadow-lg);"
   >
     <span>Invite: <strong>{{ inviteBanner.code }}</strong></span>
     <button type="button" class="xamt-icon-btn primary" style="height: 1.7rem; font-size: 11px;" @click="copyInvite(inviteBanner.url)">

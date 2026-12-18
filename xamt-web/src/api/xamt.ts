@@ -66,7 +66,8 @@ export interface ReplyRef {
 
 export type ReactionsMap = Record<string, string[]>
 
-const API_BASE = (import.meta.env.VITE_XAMT_API_URL || "http://127.0.0.1:4002").replace(/\/+$/, "")
+const DEFAULT_HOST = typeof window !== "undefined" ? window.location.hostname : "127.0.0.1"
+const API_BASE = (import.meta.env.VITE_XAMT_API_URL || `http://${DEFAULT_HOST}:4002`).replace(/\/+$/, "")
 
 export function getLoginRedirectUrl(next = "/"): string {
   return `${API_BASE}/auth/login?next=${encodeURIComponent(next)}`

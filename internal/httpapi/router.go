@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -538,6 +539,7 @@ func handleErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, server.ErrInviteExpired):
 		writeErr(w, http.StatusGone, err.Error())
 	default:
+		slog.Error("http api internal error", "error", err)
 		writeErr(w, http.StatusInternalServerError, "internal server error")
 	}
 }

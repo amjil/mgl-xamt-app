@@ -39,17 +39,18 @@ function canKick(m: ServerMember): boolean {
 <template>
   <aside class="xamt-member-panel" aria-label="Server members">
     <div class="xamt-member-header">
-      <span>Members — {{ members.length }}</span>
+      <span class="mn-text">ᠭᠡᠰᠢᠭᠦᠳ</span>
+      <span class="xamt-member-count">{{ members.length }}</span>
       <button type="button" class="xamt-icon-btn xamt-member-close" aria-label="Close" @click="emit('close')">
         ×
       </button>
     </div>
 
-    <div class="xamt-member-list" data-mn-scroll-y>
+    <div class="xamt-member-list" data-mn-scroll-x>
       <div v-for="m in members" :key="m.user_id" class="xamt-member-row">
         <div
-          class="xamt-avatar"
-          style="width: 1.75rem; height: 1.75rem; font-size: 11px;"
+          class="xamt-avatar xamt-avatar--msg"
+          style="width: 1.9rem; height: 1.9rem; font-size: 11px;"
           :style="{ background: colorFor(m.user_id) }"
         >
           {{ initialFor(m) }}
@@ -57,7 +58,7 @@ function canKick(m: ServerMember): boolean {
 
         <span
           class="xamt-member-name"
-          :class="isMongolian(m.display_name || m.username) ? 'mn-text' : 'mn-latin'"
+          :class="isMongolian(m.display_name || m.username) ? 'mn-text' : 'xamt-member-latin'"
         >
           {{ m.display_name || m.username }}
         </span>

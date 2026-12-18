@@ -11,10 +11,12 @@ import {
 } from '../api/xamt';
 import { uploadChatAttachment } from '../api/storage';
 
-const MESSAGING_BASE = (import.meta.env.VITE_MESSAGING_URL || 'http://127.0.0.1:8080').replace(
-  /\/+$/,
-  '',
-);
+// Follow the page hostname so intranet access (e.g. Windows → macOS) does not
+// fall back to 127.0.0.1 when VITE_MESSAGING_URL is missing.
+const DEFAULT_HOST = typeof window !== 'undefined' ? window.location.hostname : '127.0.0.1';
+const MESSAGING_BASE = (
+  import.meta.env.VITE_MESSAGING_URL || `http://${DEFAULT_HOST}:4003`
+).replace(/\/+$/, '');
 
 interface CachedGrant {
   url: string;

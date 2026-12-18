@@ -2,6 +2,7 @@
 import { onBeforeUnmount, ref, watch } from 'vue';
 import type { ReplyRef } from '../api/xamt';
 import { useRichComposer } from '../composables/useRichComposer';
+import MobileImeBar from './MobileImeBar.vue';
 
 export interface ComposerSendPayload {
   text: string;
@@ -66,6 +67,7 @@ const {
   mode,
   isMobileProfile,
   keyboardVisible,
+  hasContent,
   getPayload,
   clear,
   setDisabled,
@@ -74,7 +76,6 @@ const {
   toggleMode,
   toggleEmojiPicker,
   hideKeyboard,
-  toggleKeyboard,
 } = useRichComposer(editorHostRef, {
   baseUrl: IME_BASE,
   initialDisabled: props.disabled,
@@ -182,6 +183,9 @@ defineExpose({ hideKeyboard, focus, addFiles });
     </div>
 
     <div class="xamt-composer-box xamt-rich-host-wrap">
+      <span v-if="!hasContent" class="xamt-composer-placeholder mn-text" aria-hidden="true">
+        {{ disabled ? 'ᠰᠤᠪᠠᠭ ᠰᠣᠩᠭᠣᠬᠤ…' : 'ᠪᠢᠴᠢᠬᠦ…' }}
+      </span>
       <div ref="editorHostRef" class="xamt-rich-host" />
     </div>
 
@@ -205,7 +209,7 @@ defineExpose({ hideKeyboard, focus, addFiles });
       </button>
 
       <button
-        v-if="!isMobileProfile || !useBuiltinIme"
+        v-if="!isMobileProfile"
         ref="emojiBtnRef"
         type="button"
         class="xamt-icon-btn bordered"
@@ -227,7 +231,7 @@ defineExpose({ hideKeyboard, focus, addFiles });
         title="Switch built-in / system IME (Cmd/Ctrl+Shift+M)"
         @click="toggleBuiltinIme"
       >
-        {{ useBuiltinIme ? 'IME' : 'SYS' }}
+        <span :class="useBuiltinIme ? 'xamt-ime-glyph' : ''">{{ useBuiltinIme ? 'ᠮ' : 'SYS' }}</span>
       </button>
 
       <button
@@ -241,26 +245,8 @@ defineExpose({ hideKeyboard, focus, addFiles });
       </button>
 
       <button
-        v-if="isMobileProfile && useBuiltinIme"
         type="button"
-        class="xamt-icon-btn bordered"
-        :class="{ active: keyboardVisible }"
-        :title="keyboardVisible ? 'Hide keyboard' : 'Show keyboard'"
-        @click="toggleKeyboard"
-      >
-        <svg v-if="keyboardVisible" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="6 9 12 15 18 9" />
-        </svg>
-        <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="2" y="4" width="20" height="16" rx="2" />
-          <path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10" />
-        </svg>
-      </button>
-
-      <button
-        type="button"
-        class="xamt-icon-btn primary"
-        style="grid-column: span 2;"
+        class="xamt-icon-btn primary xamt-send-btn"
         :disabled="disabled || sending"
         title="Send (Enter · Shift+Enter for new line)"
         @click="submit"
@@ -271,5 +257,10 @@ defineExpose({ hideKeyboard, focus, addFiles });
         </svg>
       </button>
     </div>
+
+    <MobileImeBar
+      :visible="isMobileProfile && useBuiltinIme && keyboardVisible"
+      @close="hideKeyboard"
+    />
   </section>
 </template>

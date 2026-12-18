@@ -1,9 +1,19 @@
 /// <reference types="vite/client" />
 
 declare module "mgl-common-ui" {
+  export interface MnSelectApi {
+    destroy(): void
+    sync(): void
+    open(): void
+    close(): void
+  }
   export function initVisualViewport(): void
   export function install(options?: Record<string, unknown>): void
   export function wrapEmoji(text: string): string
+  export function enhanceSelect(
+    select: HTMLSelectElement,
+    options?: { portal?: boolean }
+  ): MnSelectApi
 }
 
 declare module "mgl-web-ime" {
@@ -31,7 +41,7 @@ declare module "mgl-web-ime" {
     on(event: string, handler: (payload: unknown) => void): () => void
     destroy(): void
     core: {
-      dismissComposition(): void
+      dismissComposition?(): void
       cancelComposition?: () => void
       enable(): void
       disable(): void

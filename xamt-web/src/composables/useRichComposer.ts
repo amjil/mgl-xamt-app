@@ -16,7 +16,10 @@ interface MglImeInstance {
   profile: 'desktop' | 'mobile';
   keyboardEl?: HTMLElement & { visible?: boolean };
   candidatesEl?: HTMLElement & { visible?: boolean };
-  core: { dismissComposition: () => void };
+  core: {
+    dismissComposition?: () => void;
+    cancelComposition?: () => void;
+  };
   enable: () => void;
   disable: () => void;
   setMode: (mode: 'mongol' | 'latin') => void;
@@ -394,18 +397,39 @@ export function useRichComposer(
     });
   }
 
+  const IME_BAR_HEIGHT = 34;
+
   function syncKeyboardOffset(): void {
     const root = document.documentElement;
     if (!ime || ime.profile !== 'mobile' || !useBuiltinIme.value || !keyboardVisible.value) {
+      root.style.setProperty('--xamt-ime-kb-raw', '0px');
       root.style.setProperty('--xamt-kb-h', '0px');
       root.classList.remove('xamt-kb-open');
       return;
     }
+
     const kbH = ime.keyboardEl?.visible ? ime.keyboardEl.offsetHeight || 280 : 0;
+    if (kbH <= 0) {
+      root.style.setProperty('--xamt-ime-kb-raw', '0px');
+      root.style.setProperty('--xamt-kb-h', '0px');
+      root.classList.remove('xamt-kb-open');
+      return;
+    }
+
+    // Lift mobile candidate bar cleanly above the 34px IME top bar.
+    if (ime.candidatesEl) {
+      const targetBottom = `${kbH + IME_BAR_HEIGHT + 6}px`;
+      if (ime.candidatesEl.style.bottom !== targetBottom) {
+        ime.candidatesEl.style.bottom = targetBottom;
+      }
+    }
+
     const candH = ime.candidatesEl?.visible ? ime.candidatesEl.offsetHeight : 0;
-    const total = kbH > 0 ? kbH + (candH > 0 ? candH + 14 : 0) : 0;
+    const total = kbH + IME_BAR_HEIGHT + (candH > 0 ? candH + 12 : 0);
+
+    root.style.setProperty('--xamt-ime-kb-raw', `${kbH}px`);
     root.style.setProperty('--xamt-kb-h', `${total}px`);
-    root.classList.toggle('xamt-kb-open', total > 0);
+    root.classList.add('xamt-kb-open');
   }
 
   function scheduleSyncOffset(): void {
@@ -417,6 +441,15 @@ export function useRichComposer(
     });
   }
 
+  function dismissImeComposition(): void {
+    const c = ime?.core;
+    if (typeof c?.dismissComposition === 'function') {
+      c.dismissComposition();
+    } else if (typeof c?.cancelComposition === 'function') {
+      c.cancelComposition();
+    }
+  }
+
   function showKeyboard(): void {
     if (!ime || ime.profile !== 'mobile' || !useBuiltinIme.value || pendingDisabled) return;
     ime.showKeyboard();
@@ -425,7 +458,7 @@ export function useRichComposer(
   }
 
   function hideKeyboard(): void {
-    ime?.core.dismissComposition();
+    dismissImeComposition();
     if (ime?.profile === 'mobile') {
       ime.hideKeyboard();
       keyboardVisible.value = false;
@@ -483,7 +516,7 @@ export function useRichComposer(
     if (e.shiftKey) {
       e.preventDefault();
       e.stopImmediatePropagation();
-      ime?.core.dismissComposition();
+      dismissImeComposition();
       editorApi?.insertBreak();
       return;
     }
@@ -495,7 +528,7 @@ export function useRichComposer(
 
     e.preventDefault();
     e.stopImmediatePropagation();
-    ime?.core.dismissComposition();
+    dismissImeComposition();
     opts.onSend();
   }
 
@@ -504,6 +537,18 @@ export function useRichComposer(
       syncMobileInputMode();
       showKeyboard();
     }
+  }
+
+  function onEditorPointerDown(): void {
+    if (isMobileProfile.value && useBuiltinIme.value && !pendingDisabled && !keyboardVisible.value) {
+      syncMobileInputMode();
+      showKeyboard();
+    }
+  }
+
+  function syncHasContent(): void {
+    const raw = (editorContentEl?.textContent ?? '').replace(/[\s\u200B-\u200D\uFEFF]/g, '');
+    hasContent.value = raw.length > 0;
   }
 
   const onKbShow = () => {
@@ -530,7 +575,7 @@ export function useRichComposer(
 
   function clear(): void {
     const wasFocused = Boolean(editorContentEl?.contains(document.activeElement));
-    ime?.core.dismissComposition();
+    dismissImeComposition();
     editorApi?.setBlocks([{ type: 'paragraph', html: '', text: '', children: [] }], { resetHistory: true });
     hasContent.value = false;
     syncMobileInputMode();
@@ -570,6 +615,8 @@ export function useRichComposer(
 
     editorContentEl.addEventListener('keydown', onEditorKeydown, true);
     editorContentEl.addEventListener('focusin', onEditorFocusIn);
+    editorContentEl.addEventListener('pointerdown', onEditorPointerDown);
+    editorContentEl.addEventListener('input', syncHasContent);
     editorContentEl.addEventListener('paste', onEditorPaste, true);
     window.addEventListener('keydown', onGlobalKeydown, true);
 
@@ -603,6 +650,7 @@ export function useRichComposer(
     });
     ime.on('state', () => {
       if (isMobileProfile.value && keyboardVisible.value) {
+        syncKeyboardOffset();
         scheduleSyncOffset();
       }
     });
@@ -637,6 +685,8 @@ export function useRichComposer(
     if (rafId) cancelAnimationFrame(rafId);
     editorContentEl?.removeEventListener('keydown', onEditorKeydown, true);
     editorContentEl?.removeEventListener('focusin', onEditorFocusIn);
+    editorContentEl?.removeEventListener('pointerdown', onEditorPointerDown);
+    editorContentEl?.removeEventListener('input', syncHasContent);
     editorContentEl?.removeEventListener('paste', onEditorPaste, true);
     window.removeEventListener('keydown', onGlobalKeydown, true);
     ime?.keyboardEl?.removeEventListener('mgl-ime-keyboard-show', onKbShow);
@@ -649,6 +699,7 @@ export function useRichComposer(
     editorApi = null;
 
     const root = document.documentElement;
+    root.style.setProperty('--xamt-ime-kb-raw', '0px');
     root.style.setProperty('--xamt-kb-h', '0px');
     root.classList.remove('xamt-kb-open');
   });
