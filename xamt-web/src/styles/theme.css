@@ -1782,19 +1782,27 @@ body,
   gap: 0.4rem;
 }
 
+/* Left-docked vertical attachment rail */
 .xamt-pending-list {
   flex: 0 0 auto;
+  width: 3.5rem;
+  height: 100%;
+  max-height: none;
   display: flex;
-  flex-direction: row;
+  flex-direction: column;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 0.35rem;
-  max-height: 3.1rem;
-  padding: 0.05rem 0 0.15rem;
-  overflow-x: auto;
-  overflow-y: hidden;
+  gap: 0.4rem;
+  padding: 0.35rem 0.28rem;
+  border-radius: 0.75rem;
+  background: var(--mn-surface);
+  border: 1px solid var(--mn-line-strong);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
+  box-sizing: border-box;
 }
 
 .xamt-pending-list::-webkit-scrollbar {
@@ -1804,28 +1812,39 @@ body,
 .xamt-pending-chip {
   flex: 0 0 auto;
   position: relative;
-  display: inline-flex;
+  width: 2.85rem;
+  display: flex;
+  flex-direction: column;
   align-items: center;
+  justify-content: center;
   border-radius: 0.55rem;
-  border: 1px solid var(--mn-line-strong);
-  background: var(--mn-surface);
+  border: 1px solid var(--mn-line);
+  background: var(--xamt-elevated-bg);
   box-shadow: 0 1px 3px rgba(15, 28, 52, 0.08);
   overflow: hidden;
+  box-sizing: border-box;
+}
+
+.xamt-pending-chip.is-file {
+  padding: 1.35rem 0.25rem 0.45rem;
+  max-height: 7.5rem;
 }
 
 .xamt-pending-thumb {
-  width: 2.6rem;
-  height: 2.6rem;
+  width: 2.85rem;
+  height: 2.85rem;
   object-fit: cover;
   display: block;
 }
 
 .xamt-pending-name {
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: sideways;
   font-family: var(--mn-font-ui);
   font-size: 11px;
   color: var(--mn-text);
-  padding: 0.3rem 1.35rem 0.3rem 0.45rem;
-  max-width: 6.5rem;
+  max-inline-size: 5.5rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1837,13 +1856,21 @@ body,
   right: 2px;
   width: 1.15rem;
   height: 1.15rem;
+  padding: 0;
   border: 0;
   border-radius: 50%;
   background: rgba(21, 34, 56, 0.72);
   color: #ffffff;
   font-size: 11px;
   line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
+}
+
+.xamt-pending-remove:hover {
+  background: var(--mn-danger);
 }
 
 .xamt-composer-box {
@@ -1876,11 +1903,16 @@ body,
   opacity: 0.52;
 }
 
-.xamt-composer.has-format-bar .xamt-composer-placeholder {
-  top: calc(2.35rem + 0.65rem);
+.xamt-composer {
+  --xamt-toolbar-w: 2.35rem;
 }
 
-/* mongolian-editor integration */
+.xamt-composer.has-format-bar .xamt-composer-placeholder {
+  top: 0.7rem;
+  left: calc(var(--xamt-toolbar-w, 2.35rem) + 0.6rem);
+}
+
+/* mongolian-editor integration (left-docked vertical scrolling toolbar) */
 .xamt-rich-host,
 .xamt-rich-host .mgl-editor-scope {
   display: flex;
@@ -1918,27 +1950,34 @@ body,
   border: 0;
   border-radius: 0;
   box-shadow: none;
+  writing-mode: horizontal-tb;
+  -webkit-writing-mode: horizontal-tb;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: stretch;
   overflow: hidden;
 }
 
 .xamt-rich-host .mgl-editor-scope .toolbar {
   display: none;
-  flex: 0 0 2.35rem;
-  height: 2.35rem;
-  min-height: 2.35rem;
+  flex: 0 0 var(--xamt-toolbar-w, 2.35rem);
+  width: var(--xamt-toolbar-w, 2.35rem);
+  height: 100%;
+  min-height: 0;
   writing-mode: horizontal-tb;
   -webkit-writing-mode: horizontal-tb;
-  flex-direction: row;
+  flex-direction: column;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 0.25rem;
-  padding: 0 0.4rem;
+  justify-content: flex-start;
+  gap: 0.28rem;
+  padding: 0.35rem 0.22rem;
   background: var(--xamt-elevated-bg);
-  border-bottom: 1px solid var(--mn-line);
-  overflow-x: auto;
-  overflow-y: hidden;
+  border-bottom: 0;
+  border-right: 1px solid var(--mn-line);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
   box-sizing: border-box;
@@ -1952,26 +1991,68 @@ body,
   display: flex;
 }
 
-.xamt-rich-host .mgl-editor-scope .toolbar button[data-block="image"],
-.xamt-rich-host .mgl-editor-scope .toolbar button[data-block="bookmark"] {
-  display: none;
+/* Force inner toolbar button groups to stack vertically so Redo / I / U / Link are not clipped */
+.xamt-rich-host .mgl-editor-scope .toolbar > div,
+.xamt-rich-host .mgl-editor-scope .toolbar .toolbar-group {
+  flex: 0 0 auto !important;
+  width: 100% !important;
+  display: flex !important;
+  flex-direction: column !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 0.26rem !important;
+  margin: 0 !important;
+  padding: 0 !important;
 }
 
+/* Hide editor inline image/bookmark controls in chat (uploads use mgl-storage attachments) */
+.xamt-rich-host .mgl-editor-scope .toolbar button[data-block="image"],
+.xamt-rich-host .mgl-editor-scope .toolbar button[data-block="bookmark"],
+.xamt-rich-host .mgl-editor-scope .toolbar .image-size-controls,
+.xamt-rich-host .mgl-editor-scope .toolbar [class*="divider"]:has(+ .image-size-controls),
+.xamt-rich-host .mgl-editor-scope .toolbar [class*="sep"]:has(+ .image-size-controls) {
+  display: none !important;
+}
+
+/* Turn vertical group dividers into crisp horizontal separators */
+.xamt-rich-host .mgl-editor-scope .toolbar [class*="divider"],
+.xamt-rich-host .mgl-editor-scope .toolbar [class*="sep"],
+.xamt-rich-host .mgl-editor-scope .toolbar hr {
+  flex: 0 0 auto !important;
+  width: 1.15rem !important;
+  min-width: 0 !important;
+  height: 1px !important;
+  min-height: 1px !important;
+  margin: 0.14rem auto !important;
+  background: var(--mn-line-strong) !important;
+  border: 0 !important;
+}
+
+/* Rotate toolbar button labels 90deg clockwise (vertical-lr sideways) */
 .xamt-rich-host .mgl-editor-scope .toolbar button {
-  flex: 0 0 auto;
-  white-space: nowrap;
-  height: 1.65rem;
-  min-height: 1.65rem;
-  padding: 0 0.48rem;
+  writing-mode: vertical-lr !important;
+  -webkit-writing-mode: vertical-lr !important;
+  text-orientation: sideways !important;
+  flex: 0 0 auto !important;
+  width: 1.75rem !important;
+  min-width: 1.75rem !important;
+  height: auto !important;
+  min-height: 1.85rem !important;
+  padding: 0.42rem 0.14rem !important;
   border-radius: 0.45rem;
   border: 1px solid var(--mn-line);
   background: var(--mn-surface);
   color: var(--mn-text);
   font-family: var(--mn-font-ui);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
   cursor: pointer;
+  box-sizing: border-box;
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
@@ -1983,8 +2064,10 @@ body,
 
 .xamt-rich-host .mgl-editor-scope .editor-content {
   flex: 1 1 0;
+  min-width: 0;
   min-height: 0;
-  height: auto !important;
+  width: auto !important;
+  height: 100% !important;
   font-family: var(--mn-font-script);
   color: var(--mn-text);
   overflow-x: auto;
@@ -3196,6 +3279,7 @@ mgl-candidates[variant="bar"] {
   }
 
   .xamt-composer {
+    --xamt-toolbar-w: 2.15rem;
     padding:
       calc(0.45rem + var(--mn-safe-top))
       calc(0.4rem + var(--mn-safe-right))
@@ -3211,13 +3295,28 @@ mgl-candidates[variant="bar"] {
   }
 
   .xamt-composer.has-format-bar .xamt-composer-col {
-    width: clamp(7.4rem, 34vw, 10rem);
+    width: clamp(7.8rem, 35vw, 10rem);
   }
 
   .xamt-reply-bar {
     width: 2.65rem;
     padding: 0.45rem 0.2rem;
     gap: 0.35rem;
+  }
+
+  .xamt-pending-list {
+    width: 3rem;
+    padding: 0.28rem 0.22rem;
+    gap: 0.32rem;
+  }
+
+  .xamt-pending-chip,
+  .xamt-pending-thumb {
+    width: 2.45rem;
+  }
+
+  .xamt-pending-thumb {
+    height: 2.45rem;
   }
 
   .xamt-reply-bar-close {

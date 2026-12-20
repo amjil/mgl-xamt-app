@@ -148,6 +148,7 @@ defineExpose({ hideKeyboard, focus, addFiles });
       'is-mobile-rail': isMobileProfile,
       'has-format-bar': showFormatBar,
       'has-reply': Boolean(replyTo),
+      'has-pending': pendingItems.length > 0,
       'is-drag-over': dragOver,
     }"
     @dragover.prevent="dragOver = !disabled"
@@ -170,23 +171,30 @@ defineExpose({ hideKeyboard, focus, addFiles });
       </button>
     </div>
 
+    <!-- Left-docked full-height vertical pending attachments rail -->
+    <div v-if="pendingItems.length > 0" class="xamt-pending-list">
+      <div
+        v-for="item in pendingItems"
+        :key="item.id"
+        class="xamt-pending-chip"
+        :class="{ 'is-file': !item.previewUrl }"
+        :title="item.file.name"
+      >
+        <img v-if="item.previewUrl" :src="item.previewUrl" class="xamt-pending-thumb" alt="" />
+        <span v-else class="xamt-pending-name">{{ item.file.name }}</span>
+        <button
+          type="button"
+          class="xamt-pending-remove"
+          title="Remove"
+          @click="removePending(item.id)"
+        >
+          ×
+        </button>
+      </div>
+    </div>
+
     <div class="xamt-composer-col">
       <div class="xamt-composer-shell">
-        <div v-if="pendingItems.length > 0" class="xamt-pending-list" data-mn-scroll-x>
-          <div v-for="item in pendingItems" :key="item.id" class="xamt-pending-chip">
-            <img v-if="item.previewUrl" :src="item.previewUrl" class="xamt-pending-thumb" alt="" />
-            <span v-else class="xamt-pending-name">{{ item.file.name }}</span>
-            <button
-              type="button"
-              class="xamt-pending-remove"
-              title="Remove"
-              @click="removePending(item.id)"
-            >
-              ×
-            </button>
-          </div>
-        </div>
-
         <div class="xamt-composer-box xamt-rich-host-wrap">
           <span v-if="!hasContent" class="xamt-composer-placeholder mn-text" aria-hidden="true">
             {{ disabled ? 'ᠰᠤᠪᠠᠭ ᠰᠣᠩᠭᠣᠬᠤ…' : 'ᠪᠢᠴᠢᠬᠦ…' }}
