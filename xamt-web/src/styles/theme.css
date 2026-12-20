@@ -68,7 +68,6 @@ body,
 }
 
 .xamt-drawer-backdrop,
-.xamt-member-backdrop,
 .xamt-mobile-rail {
   display: none;
 }
@@ -2052,17 +2051,38 @@ body,
 }
 
 /* ==========================================================================
-   7. Member Panel (Native vertical-lr)
+   7. Member Panel (Floating right-edge drawer)
    ========================================================================== */
 
+.xamt-member-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 240;
+  background: rgba(15, 28, 52, 0.24);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+
 .xamt-member-panel {
-  flex: 0 0 12.5rem;
-  width: 12.5rem;
-  height: 100%;
-  border-left: 1px solid var(--mn-line);
-  background: var(--xamt-sidebar-bg);
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 250;
+  width: min(17.5rem, 84vw);
+  height: var(--mn-vh, 100dvh);
+  border-left: 1px solid var(--mn-line-strong);
+  background: rgba(240, 245, 252, 0.96);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: -14px 0 40px rgba(15, 28, 52, 0.18);
   display: flex;
   flex-direction: row;
+  padding-top: var(--mn-safe-top);
+  padding-bottom: var(--mn-safe-bottom);
+  padding-right: var(--mn-safe-right);
+  box-sizing: border-box;
+  animation: xamt-sheet-in 200ms var(--xamt-ease);
 }
 
 .xamt-member-header {
@@ -2103,7 +2123,7 @@ body,
 }
 
 .xamt-member-close {
-  display: none;
+  display: inline-flex;
   margin-inline-start: auto;
   writing-mode: horizontal-tb;
 }
@@ -2595,6 +2615,20 @@ body,
   font-weight: 600;
 }
 
+.xamt-preset-admin-tag {
+  flex: 0 0 auto;
+  writing-mode: vertical-lr;
+  text-orientation: sideways;
+  padding: 0.25rem 0.12rem;
+  border-radius: 999px;
+  background: rgba(79, 70, 229, 0.14);
+  color: var(--mn-indigo);
+  font-family: var(--mn-font-ui);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
 .xamt-preset-subject {
   flex: 1 1 0;
   min-inline-size: 0;
@@ -3077,8 +3111,7 @@ mgl-candidates[variant="bar"] {
   }
 
   /* Slide-out drawers (below portaled mgl-common-ui menu z-index: 300) */
-  .xamt-drawer-backdrop,
-  .xamt-member-backdrop {
+  .xamt-drawer-backdrop {
     display: block;
     position: fixed;
     inset: 0;
@@ -3122,22 +3155,7 @@ mgl-candidates[variant="bar"] {
   }
 
   .xamt-member-panel {
-    display: flex;
-    position: fixed;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 155;
     width: min(16.5rem, 82vw);
-    height: var(--mn-vh);
-    padding-top: var(--mn-safe-top);
-    padding-bottom: var(--mn-safe-bottom);
-    box-shadow: -12px 0 36px rgba(15, 28, 52, 0.22);
-    box-sizing: border-box;
-  }
-
-  .xamt-member-close {
-    display: inline-flex;
   }
 
   .xamt-member-action-btn {

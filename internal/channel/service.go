@@ -38,13 +38,22 @@ type Integration struct {
 	CreatedAt     time.Time `json:"created_at"`
 }
 
-type Service struct {
-	db     *pgxpool.Pool
-	msgCli messagingclient.Client
+type SubjectAccessPolicy interface {
+	IsAdminOnlySubject(subject string) bool
 }
 
-func NewService(db *pgxpool.Pool, msgCli messagingclient.Client) *Service {
-	return &Service{db: db, msgCli: msgCli}
+type Service struct {
+	db            *pgxpool.Pool
+	msgCli        messagingclient.Client
+	subjectPolicy SubjectAccessPolicy
+}
+
+func NewService(db *pgxpool.Pool, msgCli messagingclient.Client, subjectPolicy SubjectAccessPolicy) *Service {
+	return &Service{db: db, msgCli: msgCli, subjectPolicy: subjectPolicy}
+}
+
+func (s *Service) isAdminOnlySubject(subject string) bool {
+	return s.subjectPolicy != nil && s.subjectPolicy.IsAdminOnlySubject(subject)
 }
 
 func (s *Service) ListByServer(ctx context.Context, actorID, serverID uuid.UUID) ([]Channel, error) {
@@ -188,7 +197,7 @@ func (s *Service) Update(ctx context.Context, actorID, channelID uuid.UUID, name
 }
 
 // BindEventSubject binds any valid mgl-event-bus concrete subject to receive notices in channelID.
-func (s *Service) BindEventSubject(ctx context.Context, actorID, channelID uuid.UUID, eventSubject string) (*Integration, error) {
+func (s *Service) BindEventSubject(ctx context.Context, actorID uuid.UUID, isSystemAdmin bool, channelID uuid.UUID, eventSubject string) (*Integration, error) {
 	eventSubject = strings.TrimSpace(eventSubject)
 	if err := busevent.ValidateSubject(eventSubject); err != nil {
 		return nil, ErrInvalidInput
@@ -203,6 +212,9 @@ func (s *Service) BindEventSubject(ctx context.Context, actorID, channelID uuid.
 		return nil, err
 	}
 	if role != "owner" && role != "admin" {
+		return nil, ErrForbidden
+	}
+	if s.isAdminOnlySubject(eventSubject) && !isSystemAdmin {
 		return nil, ErrForbidden
 	}
 
@@ -225,7 +237,7 @@ func (s *Service) BindEventSubject(ctx context.Context, actorID, channelID uuid.
 	return integ, nil
 }
 
-func (s *Service) UnbindEventSubject(ctx context.Context, actorID, channelID, integrationID uuid.UUID) error {
+func (s *Service) UnbindEventSubject(ctx context.Context, actorID uuid.UUID, isSystemAdmin bool, channelID, integrationID uuid.UUID) error {
 	serverID, err := s.serverIDOfChannel(ctx, channelID)
 	if err != nil {
 		return err
@@ -238,11 +250,27 @@ func (s *Service) UnbindEventSubject(ctx context.Context, actorID, channelID, in
 		return ErrForbidden
 	}
 
+	var eventSubject string
+	err = s.db.QueryRow(ctx, `
+		SELECT event_subject
+		FROM channel_integrations
+		WHERE integration_id = $1 AND channel_id = $2
+	`, integrationID, channelID).Scan(&eventSubject)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if s.isAdminOnlySubject(eventSubject) && !isSystemAdmin {
+		return ErrForbidden
+	}
+
 	_, err = s.db.Exec(ctx, `DELETE FROM channel_integrations WHERE integration_id = $1 AND channel_id = $2`, integrationID, channelID)
 	return err
 }
 
-func (s *Service) ListIntegrations(ctx context.Context, actorID, channelID uuid.UUID) ([]Integration, error) {
+func (s *Service) ListIntegrations(ctx context.Context, actorID uuid.UUID, isSystemAdmin bool, channelID uuid.UUID) ([]Integration, error) {
 	serverID, err := s.serverIDOfChannel(ctx, channelID)
 	if err != nil {
 		return nil, err
@@ -267,6 +295,9 @@ func (s *Service) ListIntegrations(ctx context.Context, actorID, channelID uuid.
 		var i Integration
 		if err := rows.Scan(&i.IntegrationID, &i.ChannelID, &i.EventSubject, &i.Enabled, &i.CreatedAt); err != nil {
 			return nil, err
+		}
+		if !isSystemAdmin && s.isAdminOnlySubject(i.EventSubject) {
+			continue
 		}
 		out = append(out, i)
 	}

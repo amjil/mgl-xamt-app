@@ -40,12 +40,20 @@ type Config struct {
 	EventBusToken     string
 	EventBusTLSCA     string
 	EventRoutesConfig string
+
+	// Platform-level admin users allowed to view/bind admin_only event subjects
+	AdminUserIDs []uuid.UUID
 }
 
 func Load() (Config, error) {
 	sysSender, err := uuid.Parse(getEnv("SYSTEM_SENDER_ID", "00000000-0000-0000-0000-000000000001"))
 	if err != nil {
 		return Config{}, fmt.Errorf("invalid SYSTEM_SENDER_ID: %w", err)
+	}
+
+	adminUserIDs, err := getEnvUUIDList("XAMT_ADMIN_USER_IDS")
+	if err != nil {
+		return Config{}, fmt.Errorf("invalid XAMT_ADMIN_USER_IDS: %w", err)
 	}
 
 	mglIDBase := strings.TrimRight(getEnv("MGL_ID_BASE_URL", "http://127.0.0.1:4004"), "/")
@@ -73,6 +81,7 @@ func Load() (Config, error) {
 		EventBusToken:        strings.TrimSpace(os.Getenv("MGL_EVENT_BUS_TOKEN")),
 		EventBusTLSCA:        strings.TrimSpace(os.Getenv("MGL_EVENT_BUS_TLS_CA")),
 		EventRoutesConfig:    strings.TrimSpace(os.Getenv("EVENT_ROUTES_CONFIG")),
+		AdminUserIDs:         adminUserIDs,
 	}
 
 	if cfg.DatabaseURL == "" {
@@ -135,4 +144,24 @@ func getEnvOriginList(key string, fallback []string) []string {
 		return fallback
 	}
 	return out
+}
+
+func getEnvUUIDList(key string) ([]uuid.UUID, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return nil, nil
+	}
+	var out []uuid.UUID
+	for _, part := range strings.Split(raw, ",") {
+		s := strings.TrimSpace(part)
+		if s == "" {
+			continue
+		}
+		id, err := uuid.Parse(s)
+		if err != nil {
+			return nil, fmt.Errorf("invalid uuid %q: %w", s, err)
+		}
+		out = append(out, id)
+	}
+	return out, nil
 }

@@ -30,6 +30,7 @@ type RouteRule struct {
 	Name             string   `json:"name"`
 	Label            string   `json:"label,omitempty"`
 	Stream           string   `json:"stream"`
+	AdminOnly        bool     `json:"admin_only,omitempty"`
 	Subjects         []string `json:"subjects"`
 	TargetChannelIDs []string `json:"target_channel_ids,omitempty"`
 	TitleField       string   `json:"title_field,omitempty"`
@@ -42,14 +43,32 @@ type RouteRule struct {
 
 // AvailableSubject represents a concrete event-bus subject exposed for channel binding presets.
 type AvailableSubject struct {
-	Subject string `json:"subject"`
-	Label   string `json:"label"`
-	Stream  string `json:"stream"`
+	Subject   string `json:"subject"`
+	Label     string `json:"label"`
+	Stream    string `json:"stream"`
+	AdminOnly bool   `json:"admin_only,omitempty"`
 }
 
-// AvailableSubjects extracts deduplicated concrete subjects from loaded routes.
+// IsAdminOnlySubject returns true if any admin_only route rule matches concreteSubject.
+func (f *RoutesFile) IsAdminOnlySubject(concreteSubject string) bool {
+	if f == nil || len(f.Routes) == 0 {
+		return false
+	}
+	subj := strings.TrimSpace(concreteSubject)
+	if subj == "" {
+		return false
+	}
+	for _, r := range f.Routes {
+		if r.AdminOnly && matchesAnySubject(subj, r.Subjects) {
+			return true
+		}
+	}
+	return false
+}
+
+// AvailableSubjects returns deduplicated concrete subjects visible to the caller.
 // Wildcard NATS patterns ('*', '>') are skipped because channel_integrations binds concrete subjects.
-func (f *RoutesFile) AvailableSubjects() []AvailableSubject {
+func (f *RoutesFile) AvailableSubjects(isAdmin bool) []AvailableSubject {
 	if f == nil || len(f.Routes) == 0 {
 		return []AvailableSubject{}
 	}
@@ -73,15 +92,20 @@ func (f *RoutesFile) AvailableSubjects() []AvailableSubject {
 			if _, exists := seen[subj]; exists {
 				continue
 			}
+			restricted := r.AdminOnly || f.IsAdminOnlySubject(subj)
+			if restricted && !isAdmin {
+				continue
+			}
 			seen[subj] = struct{}{}
 			displayLabel := label
 			if displayLabel == "" {
 				displayLabel = subj
 			}
 			out = append(out, AvailableSubject{
-				Subject: subj,
-				Label:   displayLabel,
-				Stream:  stream,
+				Subject:   subj,
+				Label:     displayLabel,
+				Stream:    stream,
+				AdminOnly: restricted,
 			})
 		}
 	}

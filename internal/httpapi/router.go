@@ -23,12 +23,12 @@ import (
 const maxJSONBodyBytes = 64 << 10
 
 type Server struct {
-	db            *pgxpool.Pool
-	oauthH        *auth.OAuthHandler
-	verifier      *auth.Verifier
-	serverSvc     *server.Service
-	channelSvc    *channel.Service
-	eventSubjects []events.AvailableSubject
+	db         *pgxpool.Pool
+	oauthH     *auth.OAuthHandler
+	verifier   *auth.Verifier
+	serverSvc  *server.Service
+	channelSvc *channel.Service
+	routesCfg  *events.RoutesFile
 }
 
 func NewRouter(
@@ -37,16 +37,16 @@ func NewRouter(
 	verifier *auth.Verifier,
 	serverSvc *server.Service,
 	channelSvc *channel.Service,
-	eventSubjects []events.AvailableSubject,
+	routesCfg *events.RoutesFile,
 	allowedOrigins []string,
 ) http.Handler {
 	s := &Server{
-		db:            db,
-		oauthH:        oauthH,
-		verifier:      verifier,
-		serverSvc:     serverSvc,
-		channelSvc:    channelSvc,
-		eventSubjects: eventSubjects,
+		db:         db,
+		oauthH:     oauthH,
+		verifier:   verifier,
+		serverSvc:  serverSvc,
+		channelSvc: channelSvc,
+		routesCfg:  routesCfg,
 	}
 
 	r := chi.NewRouter()
@@ -329,12 +329,13 @@ func (s *Server) handleArchiveChannel(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleListIntegrations(w http.ResponseWriter, r *http.Request) {
 	uid, _ := auth.UserIDFromContext(r.Context())
+	isAdmin := auth.IsAdminFromContext(r.Context())
 	channelID, err := uuid.Parse(chi.URLParam(r, "channel_id"))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid channel_id")
 		return
 	}
-	items, err := s.channelSvc.ListIntegrations(r.Context(), uid, channelID)
+	items, err := s.channelSvc.ListIntegrations(r.Context(), uid, isAdmin, channelID)
 	if err != nil {
 		handleErr(w, err)
 		return
@@ -342,16 +343,16 @@ func (s *Server) handleListIntegrations(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
-func (s *Server) handleListEventSubjects(w http.ResponseWriter, _ *http.Request) {
-	items := s.eventSubjects
-	if items == nil {
-		items = []events.AvailableSubject{}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+func (s *Server) handleListEventSubjects(w http.ResponseWriter, r *http.Request) {
+	isAdmin := auth.IsAdminFromContext(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items": s.routesCfg.AvailableSubjects(isAdmin),
+	})
 }
 
 func (s *Server) handleBindIntegration(w http.ResponseWriter, r *http.Request) {
 	uid, _ := auth.UserIDFromContext(r.Context())
+	isAdmin := auth.IsAdminFromContext(r.Context())
 	channelID, err := uuid.Parse(chi.URLParam(r, "channel_id"))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid channel_id")
@@ -364,7 +365,7 @@ func (s *Server) handleBindIntegration(w http.ResponseWriter, r *http.Request) {
 		writeDecodeErr(w, err)
 		return
 	}
-	integ, err := s.channelSvc.BindEventSubject(r.Context(), uid, channelID, req.EventSubject)
+	integ, err := s.channelSvc.BindEventSubject(r.Context(), uid, isAdmin, channelID, req.EventSubject)
 	if err != nil {
 		handleErr(w, err)
 		return
@@ -374,13 +375,14 @@ func (s *Server) handleBindIntegration(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleUnbindIntegration(w http.ResponseWriter, r *http.Request) {
 	uid, _ := auth.UserIDFromContext(r.Context())
+	isAdmin := auth.IsAdminFromContext(r.Context())
 	channelID, err := uuid.Parse(chi.URLParam(r, "channel_id"))
 	integID, err2 := uuid.Parse(chi.URLParam(r, "integration_id"))
 	if err != nil || err2 != nil {
 		writeErr(w, http.StatusBadRequest, "invalid uuid")
 		return
 	}
-	if err := s.channelSvc.UnbindEventSubject(r.Context(), uid, channelID, integID); err != nil {
+	if err := s.channelSvc.UnbindEventSubject(r.Context(), uid, isAdmin, channelID, integID); err != nil {
 		handleErr(w, err)
 		return
 	}

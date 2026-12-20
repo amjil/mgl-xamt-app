@@ -86,7 +86,7 @@ func TestRoutesFile_AvailableSubjects(t *testing.T) {
 		},
 	}
 
-	got := cfg.AvailableSubjects()
+	got := cfg.AvailableSubjects(false)
 	if len(got) != 2 {
 		t.Fatalf("len(AvailableSubjects) = %d, want 2: %+v", len(got), got)
 	}
@@ -95,5 +95,46 @@ func TestRoutesFile_AvailableSubjects(t *testing.T) {
 	}
 	if got[1].Subject != "mgl.nomio.post.published" || got[1].Label != "nomio_publish" {
 		t.Fatalf("unexpected second subject: %+v", got[1])
+	}
+}
+
+func TestRoutesFile_AdminOnlyFiltering(t *testing.T) {
+	t.Parallel()
+
+	cfg := &RoutesFile{
+		Routes: []RouteRule{
+			{
+				Name:      "nomio_review",
+				Label:     "ᠨᠣᠮᠢᠣ ᠬᠢᠨᠠᠯᠲᠠ",
+				Stream:    "MGL_NOMIO",
+				AdminOnly: true,
+				Subjects:  []string{"mgl.nomio.review.submitted", "mgl.nomio.review.>"},
+			},
+			{
+				Name:     "nomio_publish",
+				Stream:   "MGL_NOMIO",
+				Subjects: []string{"mgl.nomio.post.published"},
+			},
+		},
+	}
+
+	if !cfg.IsAdminOnlySubject("mgl.nomio.review.submitted") {
+		t.Fatalf("expected exact admin subject to be restricted")
+	}
+	if !cfg.IsAdminOnlySubject("mgl.nomio.review.escalated") {
+		t.Fatalf("expected wildcard-matched admin subject to be restricted")
+	}
+	if cfg.IsAdminOnlySubject("mgl.nomio.post.published") {
+		t.Fatalf("expected public subject not to be restricted")
+	}
+
+	publicList := cfg.AvailableSubjects(false)
+	if len(publicList) != 1 || publicList[0].Subject != "mgl.nomio.post.published" {
+		t.Fatalf("unexpected non-admin subjects: %+v", publicList)
+	}
+
+	adminList := cfg.AvailableSubjects(true)
+	if len(adminList) != 2 || !adminList[0].AdminOnly {
+		t.Fatalf("unexpected admin subjects: %+v", adminList)
 	}
 }

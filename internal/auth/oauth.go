@@ -38,6 +38,7 @@ type OAuthConfig struct {
 	FrontendURL     string
 	SessionSecret   string
 	SecureCookie    bool
+	AdminUserIDs    []uuid.UUID
 }
 
 type UserProfile struct {
@@ -46,6 +47,7 @@ type UserProfile struct {
 	DisplayName string    `json:"display_name"`
 	AvatarURL   string    `json:"avatar_url"`
 	Status      string    `json:"status"`
+	IsAdmin     bool      `json:"is_admin,omitempty"`
 }
 
 type SessionResponse struct {
@@ -252,6 +254,13 @@ func (h *OAuthHandler) HandleSession(w http.ResponseWriter, r *http.Request) {
 		clearCookie(w, SessionCookieName, h.cfg.SecureCookie)
 		http.Error(w, `{"error":"session expired"}`, http.StatusUnauthorized)
 		return
+	}
+
+	for _, id := range h.cfg.AdminUserIDs {
+		if id == user.UserID {
+			user.IsAdmin = true
+			break
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")

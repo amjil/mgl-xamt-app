@@ -4,6 +4,7 @@ export interface UserProfile {
   display_name: string
   avatar_url: string
   status: string
+  is_admin?: boolean
 }
 
 export interface SessionInfo {
@@ -44,6 +45,7 @@ export interface AvailableEventSubject {
   subject: string
   label: string
   stream: string
+  admin_only?: boolean
 }
 
 export interface ServerInvite {

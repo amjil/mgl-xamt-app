@@ -147,6 +147,7 @@ function onGlobalKeydown(e: KeyboardEvent): void {
     return;
   }
   if (modalMode.value) modalMode.value = '';
+  else if (showMembers.value) showMembers.value = false;
   else if (drawerOpen.value) drawerOpen.value = false;
   else if (replyTarget.value) replyTarget.value = null;
 }
@@ -556,7 +557,6 @@ function isMongolianModal(mode: ModalKind): boolean {
 
     <!-- Mobile backdrops -->
     <div v-if="drawerOpen" class="xamt-drawer-backdrop" @click="drawerOpen = false" />
-    <div v-if="showMembers" class="xamt-member-backdrop" @click="showMembers = false" />
 
     <!-- Left navigation panes (inline on desktop, slide-out drawer on mobile) -->
     <div class="xamt-nav-group" :class="{ 'is-open': drawerOpen }">
@@ -670,20 +670,25 @@ function isMongolianModal(mode: ModalKind): boolean {
           :send-message="handleSend"
           @cancel-reply="replyTarget = null"
         />
-
-        <MemberPanel
-          v-if="showMembers"
-          :members="ws.activeMembers.value"
-          :current-user-id="user.user_id"
-          :my-role="ws.activeServer.value?.my_role"
-          :busy="memberBusy"
-          @toggle-admin="handleToggleAdmin"
-          @kick="handleKickMember"
-          @close="showMembers = false"
-        />
       </div>
     </div>
   </div>
+
+  <Teleport to="body">
+    <!-- Floating right-edge member drawer (Desktop & Mobile) -->
+    <template v-if="showMembers">
+      <div class="xamt-member-backdrop" @click="showMembers = false" />
+      <MemberPanel
+        :members="ws.activeMembers.value"
+        :current-user-id="user.user_id"
+        :my-role="ws.activeServer.value?.my_role"
+        :busy="memberBusy"
+        @toggle-admin="handleToggleAdmin"
+        @kick="handleKickMember"
+        @close="showMembers = false"
+      />
+    </template>
+  </Teleport>
 
   <!-- Modals: right-side full-height vertical-lr sheet -->
   <Teleport to="body">
@@ -844,6 +849,7 @@ function isMongolianModal(mode: ModalKind): boolean {
                   >
                     {{ preset.label }}
                   </span>
+                  <span v-if="preset.admin_only" class="xamt-preset-admin-tag">ADMIN</span>
                   <code class="xamt-preset-subject">{{ preset.subject }}</code>
                   <span class="xamt-preset-state" aria-hidden="true">
                     {{

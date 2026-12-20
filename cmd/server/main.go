@@ -53,6 +53,12 @@ func main() {
 		cfg.SystemSenderID,
 	)
 
+	routesCfg, err := events.LoadRoutesFile(cfg.EventRoutesConfig)
+	if err != nil {
+		logger.Error("load event routes failed", "error", err)
+		os.Exit(1)
+	}
+
 	oauthH := auth.NewOAuthHandler(pool, auth.OAuthConfig{
 		InternalBaseURL: cfg.MglIDBaseURL,
 		PublicBaseURL:   cfg.MglIDPublicURL,
@@ -62,17 +68,18 @@ func main() {
 		FrontendURL:     cfg.FrontendURL,
 		SessionSecret:   cfg.SessionSecret,
 		SecureCookie:    cfg.SecureCookie,
+		AdminUserIDs:    cfg.AdminUserIDs,
 	})
-	verifier := auth.NewVerifier(cfg.MglIDBaseURL, cfg.MglIDClientID, cfg.MglIDClientSecret, cfg.AuthCacheTTL)
+	verifier := auth.NewVerifier(
+		cfg.MglIDBaseURL,
+		cfg.MglIDClientID,
+		cfg.MglIDClientSecret,
+		cfg.AuthCacheTTL,
+		cfg.AdminUserIDs,
+	)
 
 	serverSvc := server.NewService(pool, msgCli, logger)
-	channelSvc := channel.NewService(pool, msgCli)
-
-	routesCfg, err := events.LoadRoutesFile(cfg.EventRoutesConfig)
-	if err != nil {
-		logger.Error("load event routes failed", "error", err)
-		os.Exit(1)
-	}
+	channelSvc := channel.NewService(pool, msgCli, routesCfg)
 
 	var bus *busclient.Client
 	if cfg.EventBusEnabled {
@@ -107,7 +114,7 @@ func main() {
 		verifier,
 		serverSvc,
 		channelSvc,
-		routesCfg.AvailableSubjects(),
+		routesCfg,
 		cfg.AllowedOrigins,
 	)
 	srv := &http.Server{
