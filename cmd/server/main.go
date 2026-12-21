@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -60,6 +61,13 @@ func main() {
 		os.Exit(1)
 	}
 
+	verifier := auth.NewVerifier(
+		cfg.MglIDBaseURL,
+		cfg.MglIDClientID,
+		cfg.MglIDClientSecret,
+		cfg.AuthCacheTTL,
+		cfg.AdminUserIDs,
+	)
 	oauthH := auth.NewOAuthHandler(pool, auth.OAuthConfig{
 		InternalBaseURL: cfg.MglIDBaseURL,
 		PublicBaseURL:   cfg.MglIDPublicURL,
@@ -70,14 +78,11 @@ func main() {
 		SessionSecret:   cfg.SessionSecret,
 		SecureCookie:    cfg.SecureCookie,
 		AdminUserIDs:    cfg.AdminUserIDs,
+		AdminChecker: func(ctx context.Context, accessToken string) bool {
+			_, isAdmin, err := verifier.VerifyToken(ctx, accessToken)
+			return err == nil && isAdmin
+		},
 	})
-	verifier := auth.NewVerifier(
-		cfg.MglIDBaseURL,
-		cfg.MglIDClientID,
-		cfg.MglIDClientSecret,
-		cfg.AuthCacheTTL,
-		cfg.AdminUserIDs,
-	)
 
 	serverSvc := server.NewService(pool, msgCli, logger)
 	notifyCli := notify.NewClient(
@@ -112,11 +117,18 @@ func main() {
 			os.Exit(1)
 		}
 
-		if err := events.RegisterNoticeRoutes(ctx, bus, pool, msgCli, routesCfg, logger); err != nil {
+		if err := events.RegisterNoticeRoutes(ctx, bus, pool, msgCli, notifier, routesCfg, logger); err != nil {
 			logger.Error("register notice routes failed", "error", err)
 			os.Exit(1)
 		}
 	}
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		oauthH.RunCleanup(ctx, 6*time.Hour, logger)
+	}()
 
 	router := httpapi.NewRouter(
 		pool,
@@ -131,6 +143,7 @@ func main() {
 		Addr:              cfg.Addr,
 		Handler:           router,
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 
 	go func() {
@@ -145,6 +158,7 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
+	wg.Wait()
 	if bus != nil {
 		_ = bus.Close(shutdownCtx)
 	}

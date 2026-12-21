@@ -66,6 +66,9 @@ func NewRouter(
 	r.Post("/api/v1/auth/logout", s.oauthH.HandleLogout)
 
 	// Authenticated REST API (Bearer mgl-id Access Token)
+	notifyLimiter := NewRateLimiter(5, 15)
+	batchUserLimiter := NewRateLimiter(15, 30)
+
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(middleware.Timeout(15 * time.Second))
 		r.Use(s.verifier.Middleware)
@@ -87,7 +90,7 @@ func NewRouter(
 		r.Post("/servers/{server_id}/channels", s.handleCreateChannel)
 		r.Patch("/channels/{channel_id}", s.handleUpdateChannel)
 		r.Delete("/channels/{channel_id}", s.handleArchiveChannel)
-		r.Post("/channels/{channel_id}/notify", s.handleNotifyChannel)
+		r.With(notifyLimiter.Middleware).Post("/channels/{channel_id}/notify", s.handleNotifyChannel)
 		r.Get("/channels/{channel_id}/integrations", s.handleListIntegrations)
 		r.Post("/channels/{channel_id}/integrations", s.handleBindIntegration)
 		r.Delete("/channels/{channel_id}/integrations/{integration_id}", s.handleUnbindIntegration)
@@ -97,7 +100,7 @@ func NewRouter(
 		r.Get("/events/subjects", s.handleListEventSubjects)
 
 		// Batch user profiles for rendering chat message authors
-		r.Post("/users/batch", s.handleBatchUsers)
+		r.With(batchUserLimiter.Middleware).Post("/users/batch", s.handleBatchUsers)
 	})
 
 	return r

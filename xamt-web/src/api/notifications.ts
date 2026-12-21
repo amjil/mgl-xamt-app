@@ -64,6 +64,7 @@ export interface StreamHandlers {
     created_at: string;
   }) => void;
   onRead?: (payload: Record<string, any>) => void;
+  onDeleted?: (payload: { notification_id?: string }) => void;
   onConnected?: () => void;
 }
 
@@ -199,6 +200,7 @@ export class NotificationApiClient {
         if (eventName === 'connected') handlers.onConnected?.();
         else if (eventName === 'notification.created') handlers.onCreated?.(parsed);
         else if (eventName === 'notification.read') handlers.onRead?.(parsed);
+        else if (eventName === 'notification.deleted') handlers.onDeleted?.(parsed);
       } catch {
         // Ignore malformed frame
       }

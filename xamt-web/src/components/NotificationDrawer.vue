@@ -45,8 +45,8 @@ const APP_NOTIFICATION_TYPES: Record<string, PrefTypeMeta[]> = {
     { type: 'social.mention', label: '@ ᠳᠤᠷᠠᠳᠬᠤ', code: 'social.mention' },
   ],
   amjil: [
-    { type: 'system.announcement', label: 'ᠰᠢᠰᠲ᠋ᠧᠮ ᠦᠨ ᠵᠠᠷ', code: 'system.announcement' },
-    { type: 'security.alert', label: 'ᠠᠶᠤᠯᠭᠦᠢ ᠶᠢᠨ ᠰᠡᠷᠡᠮᠵᠢᠯᠡᠭᠦᠯᠭᠡ', code: 'security.alert' },
+    { type: 'system.announcement', label: 'ᠰᠢᠰᠲ᠋ᠧᠮ ᠦᠨ ᠵᠠᠷ', code: 'system.announcement' },
+    { type: 'security.alert', label: 'ᠠᠶᠤᠯᠭᠦᠢ ᠶᠢᠨ ᠰᠡᠷᠡᠮᠵᠢᠯᠡᠭᠦᠯᠭᠡ', code: 'security.alert' },
   ],
 };
 

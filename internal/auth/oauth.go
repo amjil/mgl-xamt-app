@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -39,6 +40,7 @@ type OAuthConfig struct {
 	SessionSecret   string
 	SecureCookie    bool
 	AdminUserIDs    []uuid.UUID
+	AdminChecker    func(ctx context.Context, accessToken string) bool
 }
 
 type UserProfile struct {
@@ -261,6 +263,9 @@ func (h *OAuthHandler) HandleSession(w http.ResponseWriter, r *http.Request) {
 			user.IsAdmin = true
 			break
 		}
+	}
+	if !user.IsAdmin && h.cfg.AdminChecker != nil {
+		user.IsAdmin = h.cfg.AdminChecker(r.Context(), accessToken)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -540,4 +545,38 @@ func clearCookie(w http.ResponseWriter, name string, secure bool) {
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   -1,
 	})
+}
+
+// RunCleanup periodically removes expired BFF sessions and aged consumed_events rows.
+func (h *OAuthHandler) RunCleanup(ctx context.Context, interval time.Duration, logger *slog.Logger) {
+	if interval <= 0 {
+		interval = 6 * time.Hour
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			runCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			sessTag, err1 := h.db.Exec(runCtx, `DELETE FROM auth_sessions WHERE session_expires_at < NOW()`)
+			evtTag, err2 := h.db.Exec(runCtx, `DELETE FROM consumed_events WHERE consumed_at < NOW() - INTERVAL '30 days'`)
+			cancel()
+
+			if err1 != nil || err2 != nil {
+				if ctx.Err() == nil && logger != nil {
+					logger.Error("periodic auth/events cleanup failed", "session_err", err1, "events_err", err2)
+				}
+				continue
+			}
+			if logger != nil && (sessTag.RowsAffected() > 0 || evtTag.RowsAffected() > 0) {
+				logger.Info("periodic cleanup completed",
+					"expired_sessions_deleted", sessTag.RowsAffected(),
+					"consumed_events_deleted", evtTag.RowsAffected(),
+				)
+			}
+		}
+	}
 }

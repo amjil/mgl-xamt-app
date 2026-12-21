@@ -4,7 +4,7 @@ import type {
   MessageSearchParams,
   MessageSearchResult,
 } from '@mgl-messaging';
-import type { ChannelIndexItem } from '../api/xamt';
+import type { ChannelIndexItem, XamtChannel } from '../api/xamt';
 
 export type SearchScope = 'channel' | 'server';
 
@@ -144,6 +144,7 @@ export function useMessageSearch(options: {
   ) => Promise<MessageSearchResult>;
   activeServerId: Ref<string>;
   activeConversationId: Ref<string>;
+  activeChannels: Ref<XamtChannel[]>;
   allChannels: Ref<ChannelIndexItem[]>;
 }) {
   const drawerOpen = ref(false);
@@ -171,10 +172,18 @@ export function useMessageSearch(options: {
   const activeServerConvIds = computed<string[]>(() => {
     const srvId = options.activeServerId.value;
     if (!srvId) return [];
-    return options.allChannels.value
-      .filter((ch) => ch.server_id === srvId && ch.messaging_conversation_id)
-      .map((ch) => ch.messaging_conversation_id)
-      .slice(0, 50);
+    const ids = new Set<string>();
+    for (const ch of options.allChannels.value) {
+      if (ch.server_id === srvId && ch.messaging_conversation_id) {
+        ids.add(ch.messaging_conversation_id);
+      }
+    }
+    for (const ch of options.activeChannels.value) {
+      if (ch.server_id === srvId && ch.messaging_conversation_id) {
+        ids.add(ch.messaging_conversation_id);
+      }
+    }
+    return Array.from(ids).slice(0, 50);
   });
 
   function cancelPending(): void {
@@ -203,9 +212,10 @@ export function useMessageSearch(options: {
       params.conversation_id = options.activeConversationId.value;
     } else {
       const convIds = activeServerConvIds.value;
+      if (convIds.length === 0) return null;
       if (convIds.length === 1) {
         params.conversation_id = convIds[0];
-      } else if (convIds.length > 1) {
+      } else {
         params.conversation_ids = convIds;
       }
     }

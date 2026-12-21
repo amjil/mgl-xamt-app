@@ -264,6 +264,7 @@ function onBlur(): void {
 function onKeydown(e: KeyboardEvent): void {
   if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'm') {
     e.preventDefault();
+    e.stopImmediatePropagation();
     toggleIme();
     return;
   }
@@ -378,7 +379,6 @@ onBeforeUnmount(() => {
       <div class="xamt-search-input-col">
         <textarea
           ref="inputRef"
-          :value="query"
           class="xamt-vfield-input xamt-search-input"
           :class="imeEnabled ? 'mn-text' : 'xamt-search-input--latin'"
           :data-mgl-ime="imeEnabled ? 'true' : 'false'"

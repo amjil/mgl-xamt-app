@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useXamtWorkspace } from '../composables/useXamtWorkspace';
 import { useNotifications } from '../composables/useNotifications';
 import { useMessageSearch } from '../composables/useMessageSearch';
@@ -152,10 +152,23 @@ const search = useMessageSearch({
   searchMessages: ws.searchMessages,
   activeServerId: ws.activeServerId,
   activeConversationId: ws.activeConversationId,
+  activeChannels: ws.activeChannels,
   allChannels: ws.allChannels,
 });
 
+watch(
+  () => search.hits.value,
+  (list) => {
+    const senderIds = list.map((h) => h.sender_id).filter(Boolean);
+    if (senderIds.length > 0) {
+      void ws.ensureUsersLoaded(senderIds);
+    }
+  },
+);
+
 function resolveAuthorName(userId: string): string {
+  const cached = ws.usersById[userId];
+  if (cached) return cached.display_name || cached.username || userId.slice(0, 8);
   const member = ws.activeMembers.value.find((m) => m.user_id === userId);
   if (member) return member.display_name || member.username || userId.slice(0, 8);
   if (userId === props.user.user_id) {
@@ -208,22 +221,38 @@ function handleReturnToLatest(): void {
   });
 }
 
+function closeFloatingPanels(except?: 'nav' | 'members' | 'notifications' | 'search'): void {
+  if (except !== 'nav') drawerOpen.value = false;
+  if (except !== 'members') showMembers.value = false;
+  if (except !== 'notifications') notif.drawerOpen.value = false;
+  if (except !== 'search' && search.drawerOpen.value) search.closeDrawer();
+}
+
 function openSearchDrawer(scope: 'channel' | 'server' = 'channel'): void {
   composerRef.value?.hideKeyboard();
-  notif.drawerOpen.value = false;
-  showMembers.value = false;
-  drawerOpen.value = false;
+  closeFloatingPanels('search');
   search.openDrawer(scope);
+}
+
+async function handleJumpToRemoteMessage(messageId: string): Promise<void> {
+  if (!ws.activeChannelId.value || !messageId) return;
+  try {
+    await ws.jumpToChannelMessage(ws.activeServerId.value, ws.activeChannelId.value, messageId);
+    await nextTick();
+    pulseHighlightMessage(messageId);
+  } catch (err) {
+    showError(err);
+  }
 }
 
 async function handleOpenNotification(item: NotificationItem): Promise<void> {
   await notif.markItemRead(item);
   notif.drawerOpen.value = false;
 
-  // Jump directly to target Server + Channel for Xamt notifications
   if (item.app_id === 'xamt') {
     const serverId = String(item.metadata?.server_id || '');
     let channelId = String(item.metadata?.channel_id || '');
+    const messageId = String(item.metadata?.message_id || '');
     if (!channelId && item.scope_key?.startsWith('ch:')) {
       channelId = item.scope_key.slice(3);
     }
@@ -232,12 +261,21 @@ async function handleOpenNotification(item: NotificationItem): Promise<void> {
       if (m) channelId = m[1];
     }
     if (channelId) {
+      if (messageId) {
+        try {
+          await ws.jumpToChannelMessage(serverId, channelId, messageId);
+          await nextTick();
+          pulseHighlightMessage(messageId);
+          return;
+        } catch {
+          // Fall back to opening channel when target message is unavailable
+        }
+      }
       await ws.jumpToChannel(serverId, channelId);
       return;
     }
   }
 
-  // External Nomio / Zangila deep_link
   if (item.deep_link && /^https?:\/\//i.test(item.deep_link)) {
     window.open(item.deep_link, '_blank', 'noopener,noreferrer');
   }
@@ -260,10 +298,7 @@ function onGlobalKeydown(e: KeyboardEvent): void {
     if (search.drawerOpen.value) {
       search.closeDrawer();
     } else {
-      composerRef.value?.hideKeyboard();
-      notif.drawerOpen.value = false;
-      showMembers.value = false;
-      search.openDrawer();
+      openSearchDrawer();
     }
     return;
   }
@@ -309,22 +344,27 @@ onBeforeUnmount(() => {
 
 function openDrawer(): void {
   composerRef.value?.hideKeyboard();
-  showMembers.value = false;
+  closeFloatingPanels('nav');
   drawerOpen.value = true;
 }
 
 function toggleMembers(): void {
   if (!showMembers.value) {
     composerRef.value?.hideKeyboard();
-    drawerOpen.value = false;
+    closeFloatingPanels('members');
   }
   showMembers.value = !showMembers.value;
 }
 
+function openNotificationsDrawer(): void {
+  composerRef.value?.hideKeyboard();
+  closeFloatingPanels('notifications');
+  void notif.openDrawer();
+}
+
 function openModal(mode: 'createServer' | 'joinServer' | 'createChannel'): void {
   composerRef.value?.hideKeyboard();
-  drawerOpen.value = false;
-  showMembers.value = false;
+  closeFloatingPanels();
   editingChannel.value = null;
   primaryField.value = '';
   secondaryField.value = '';
@@ -336,7 +376,7 @@ function openEditServerModal(): void {
   const srv = ws.activeServer.value;
   if (!srv) return;
   composerRef.value?.hideKeyboard();
-  drawerOpen.value = false;
+  closeFloatingPanels();
   primaryField.value = srv.name;
   secondaryField.value = srv.description || '';
   modalError.value = '';
@@ -347,7 +387,7 @@ function openEditChannelModal(ch?: XamtChannel | null): void {
   const target = ch ?? ws.activeChannel.value;
   if (!target) return;
   composerRef.value?.hideKeyboard();
-  drawerOpen.value = false;
+  closeFloatingPanels();
   editingChannel.value = target;
   primaryField.value = target.name;
   secondaryField.value = target.topic || '';
@@ -400,7 +440,7 @@ async function copyInvite(text: string): Promise<void> {
 async function openIntegrationsModal(): Promise<void> {
   if (!ws.activeChannelId.value) return;
   composerRef.value?.hideKeyboard();
-  drawerOpen.value = false;
+  closeFloatingPanels();
   modalError.value = '';
   primaryField.value = '';
   try {
@@ -522,7 +562,7 @@ function handleLeaveServer(): void {
   const srv = ws.activeServer.value;
   if (!srv) return;
   openConfirm({
-    title: 'ᠰᠧᠷᠸᠧᠷ ᠡᠴᠡ ᠭᠠᠷᠬᠤ',
+    title: 'ᠰᠧᠷᠸᠧᠷ ᠡᠴᠡ ᠭᠠᠷᠬᠤ',
     target: srv.name,
     confirmLabel: 'ᠭᠠᠷᠬᠤ',
     danger: true,
@@ -687,7 +727,7 @@ function isMongolianModal(mode: ModalKind): boolean {
         class="xamt-icon-btn xamt-mobile-notif-btn"
         aria-label="Notifications"
         title="ᠮᠡᠳᠡᠭᠳᠡᠯ"
-        @click="notif.openDrawer()"
+        @click="openNotificationsDrawer"
       >
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
@@ -731,7 +771,7 @@ function isMongolianModal(mode: ModalKind): boolean {
         @create="openModal('createServer')"
         @join="openModal('joinServer')"
         @logout="emit('logout')"
-        @open-notifications="notif.openDrawer"
+        @open-notifications="openNotificationsDrawer"
       />
 
       <ChannelRail
@@ -844,6 +884,7 @@ function isMongolianModal(mode: ModalKind): boolean {
           @recall="handleRecall"
           @open-lightbox="lightbox = $event"
           @return-to-latest="handleReturnToLatest"
+          @jump-to-remote="handleJumpToRemoteMessage"
         />
 
         <MessageComposer
@@ -942,7 +983,7 @@ function isMongolianModal(mode: ModalKind): boolean {
             {{
               modalMode === 'createServer' ? 'ᠰᠧᠷᠸᠧᠷ ᠦᠦᠰᠬᠡᠬᠦ' :
               modalMode === 'editServer' ? 'ᠰᠧᠷᠸᠧᠷ ᠲᠣᠬᠢᠷᠠᠭᠤᠯᠬᠤ' :
-              modalMode === 'joinServer' ? 'ᠤᠷᠢᠯᠭ᠎ᠠ ᠪᠠᠷ ᠣᠷᠣᠬᠤ' :
+              modalMode === 'joinServer' ? 'ᠤᠷᠢᠯᠭ᠎ᠠ ᠪᠠᠷ ᠣᠷᠣᠬᠤ' :
               modalMode === 'createChannel' ? 'ᠰᠤᠪᠠᠭ ᠦᠦᠰᠬᠡᠬᠦ' :
               modalMode === 'editChannel' ? 'ᠰᠤᠪᠠᠭ ᠲᠣᠬᠢᠷᠠᠭᠤᠯᠬᠤ' :
               'ᠡᠸᠡᠨᠲ ᠬᠣᠯᠪᠣᠬᠤ'

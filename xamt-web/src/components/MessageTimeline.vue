@@ -30,6 +30,7 @@ const emit = defineEmits<{
   recall: [messageId: string];
   openLightbox: [payload: { urls: string[]; index: number }];
   returnToLatest: [];
+  jumpToRemote: [messageId: string];
 }>();
 
 const surfaceRef = ref<HTMLElement | null>(null);
@@ -41,6 +42,8 @@ const pendingNewCount = ref(0);
 let loadingOlder = false;
 let hasMore = true;
 let highlightTimer = 0;
+let lastTailMessageId = '';
+let lastMessageCount = 0;
 
 function dayKey(iso: string): string {
   const d = new Date(iso);
@@ -90,13 +93,16 @@ function scrollToLatest(smooth = false): void {
   pendingNewCount.value = 0;
 }
 
-function jumpToMessage(messageId: string): void {
+function jumpToMessage(messageId: string, allowRemote = false): void {
   const el = surfaceRef.value;
   if (!el) return;
   const target = el.querySelector<HTMLElement>(
     `[data-message-id="${CSS.escape(messageId)}"], [data-msg-id="${CSS.escape(messageId)}"]`,
   );
-  if (!target) return;
+  if (!target) {
+    if (allowRemote) emit('jumpToRemote', messageId);
+    return;
+  }
   target.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
   highlightedMsgId.value = messageId;
   window.clearTimeout(highlightTimer);
@@ -150,9 +156,11 @@ watch(
     selectedMsgId.value = '';
     pendingNewCount.value = 0;
     isAwayFromLatest.value = false;
+    lastMessageCount = props.messages.length;
+    lastTailMessageId = props.messages[props.messages.length - 1]?.message_id ?? '';
     await nextTick();
     if (props.jumpActive && props.highlightedMessageId) {
-      jumpToMessage(props.highlightedMessageId);
+      jumpToMessage(props.highlightedMessageId, false);
       return;
     }
     if (props.jumpActive) return;
@@ -165,23 +173,44 @@ watch(
   async (messageId) => {
     if (!messageId) return;
     await nextTick();
-    jumpToMessage(messageId);
+    jumpToMessage(messageId, false);
   },
 );
 
 watch(
-  () => props.messages.length,
-  async (nextLen, prevLen) => {
+  () => [
+    props.messages.length,
+    props.messages[props.messages.length - 1]?.message_id ?? '',
+  ] as const,
+  async ([nextLen, nextTailId]) => {
+    const prevLen = lastMessageCount;
+    const prevTailId = lastTailMessageId;
+    lastMessageCount = nextLen;
+    lastTailMessageId = nextTailId;
+
     const el = surfaceRef.value;
-    if (!el || nextLen <= prevLen) return;
-    if (props.jumpActive) return;
-    const nearEnd = el.scrollWidth - (el.scrollLeft + el.clientWidth) < 260;
-    const newest = props.messages[nextLen - 1];
-    if (nearEnd || prevLen === 0 || newest?.sender_id === props.currentUserId) {
+    if (!el || nextLen === 0 || props.jumpActive) return;
+
+    // Initial load into an empty timeline
+    if (prevLen === 0 || !prevTailId) {
       await nextTick();
       scrollToLatest();
-    } else {
-      pendingNewCount.value += nextLen - prevLen;
+      return;
+    }
+
+    // Identical tail message means older history was prepended (or existing rows edited)
+    if (nextTailId === prevTailId) return;
+
+    const prevTailIdx = props.messages.findIndex((m) => m.message_id === prevTailId);
+    const addedAtTail = prevTailIdx >= 0 ? nextLen - 1 - prevTailIdx : Math.max(0, nextLen - prevLen);
+    const nearEnd = el.scrollWidth - (el.scrollLeft + el.clientWidth) < 260;
+    const newest = props.messages[nextLen - 1];
+
+    if (nearEnd || newest?.sender_id === props.currentUserId) {
+      await nextTick();
+      scrollToLatest();
+    } else if (addedAtTail > 0) {
+      pendingNewCount.value += addedAtTail;
       isAwayFromLatest.value = true;
     }
   },
@@ -211,7 +240,7 @@ onBeforeUnmount(() => {
               ᠰᠧᠷᠸᠧᠷ ᠦᠦᠰᠬᠡᠬᠦ
             </button>
             <button type="button" class="xamt-vbtn mn-text" @click.stop="emit('joinServer')">
-              ᠤᠷᠢᠯᠭ᠎ᠠ ᠪᠠᠷ ᠣᠷᠣᠬᠤ
+              ᠤᠷᠢᠯᠭ᠎ᠠ ᠪᠠᠷ ᠣᠷᠣᠬᠤ
             </button>
           </div>
         </section>
@@ -235,7 +264,7 @@ onBeforeUnmount(() => {
             @reply="emit('reply', $event)"
             @copy="emit('copy', $event)"
             @toggle-reaction="emit('toggleReaction', $event)"
-            @jump-to="jumpToMessage"
+            @jump-to="(id) => jumpToMessage(id, true)"
             @retry="emit('retry', $event)"
             @recall="emit('recall', $event)"
             @open-lightbox="emit('openLightbox', $event)"
@@ -274,7 +303,7 @@ onBeforeUnmount(() => {
         class="xamt-jump-latest is-history-return mn-text"
         @click="emit('returnToLatest')"
       >
-        <span>ᠰᠡᠭᠦᠯ ᠦᠨ ᠮᠡᠳᠡᠭᠡ</span>
+        <span>ᠰᠡᠭᠦᠯ ᠦᠨ ᠮᠡᠳᠡᠭᠡ</span>
         <span class="xamt-jump-arrow" aria-hidden="true">⇥</span>
       </button>
     </div>

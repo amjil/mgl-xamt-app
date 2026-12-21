@@ -505,8 +505,20 @@ export function useRichComposer(
   let shiftDownAt = 0;
   let shiftChorded = false;
 
+  function isEditorFocused(): boolean {
+    const active = document.activeElement;
+    return Boolean(active && editorContentEl?.contains(active));
+  }
+
+  function isOtherEditableFocused(): boolean {
+    const active = document.activeElement as HTMLElement | null;
+    if (!active || editorContentEl?.contains(active)) return false;
+    const tag = active.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || active.isContentEditable;
+  }
+
   function onDesktopShiftKeydown(e: KeyboardEvent): void {
-    if (isMobileProfile.value || pendingDisabled) return;
+    if (isMobileProfile.value || pendingDisabled || !isEditorFocused()) return;
     if (e.key === 'Shift' && !e.repeat) {
       shiftDownAt = performance.now();
       shiftChorded = false;
@@ -516,7 +528,7 @@ export function useRichComposer(
   }
 
   function onDesktopShiftKeyup(e: KeyboardEvent): void {
-    if (isMobileProfile.value || pendingDisabled) return;
+    if (isMobileProfile.value || pendingDisabled || !isEditorFocused()) return;
     if (e.key !== 'Shift') return;
     const elapsed = performance.now() - shiftDownAt;
     const wasTap = shiftDownAt > 0 && !shiftChorded && elapsed < 300;
@@ -524,7 +536,6 @@ export function useRichComposer(
     shiftChorded = false;
     if (!wasTap) return;
 
-    // When built-in IME is off, a clean Shift tap restores it; when on, MglIME handles MN/LAT.
     if (!useBuiltinIme.value) {
       useBuiltinIme.value = true;
       localStorage.setItem(STORAGE_KEY, 'true');
@@ -534,6 +545,7 @@ export function useRichComposer(
 
   function onGlobalKeydown(e: KeyboardEvent): void {
     if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'm') {
+      if (isOtherEditableFocused()) return;
       e.preventDefault();
       toggleBuiltinIme();
     }

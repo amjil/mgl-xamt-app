@@ -23,7 +23,7 @@ onMounted(() => {
       <div class="xamt-auth-brand">
         <div class="xamt-hero-badge is-script xamt-auth-badge">ᠬ</div>
         <h1 class="xamt-auth-title mn-text">ᠬᠠᠮᠲᠤ</h1>
-        <p class="xamt-auth-sub mn-text">ᠮᠣᠩᠭᠣᠯ ᠪᠢᠴᠢᠭ ᠦᠨ ᠬᠠᠮᠲᠤᠷᠠᠭᠰᠠᠨ ᠶᠠᠷᠢᠯᠴᠠᠭ᠎ᠠ</p>
+        <p class="xamt-auth-sub mn-text">ᠮᠣᠩᠭᠣᠯ ᠪᠢᠴᠢᠭ ᠦᠨ ᠬᠠᠮᠲᠤᠷᠠᠭᠰᠠᠨ ᠶᠠᠷᠢᠯᠴᠠᠭ᠎ᠠ</p>
       </div>
 
       <div class="xamt-auth-actions">

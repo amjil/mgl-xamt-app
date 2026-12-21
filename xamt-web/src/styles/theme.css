@@ -961,15 +961,6 @@ body,
   border-left-color: var(--mn-accent);
 }
 
-.xamt-msg-item.is-highlighted {
-  animation: xamt-pulse-highlight 1.5s ease;
-}
-
-@keyframes xamt-pulse-highlight {
-  0% { background: rgba(37, 99, 235, 0.22); }
-  100% { background: transparent; }
-}
-
 .xamt-msg-head-slot {
   flex: 0 0 2.35rem;
   width: 2.35rem;

@@ -17,7 +17,19 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"xamt/internal/messagingclient"
+	"xamt/internal/notify"
 )
+
+type NoticeNotifier interface {
+	Dispatch(ctx context.Context, req notify.DispatchRequest) error
+}
+
+type targetChannel struct {
+	ChannelID      uuid.UUID
+	ServerID       uuid.UUID
+	ConversationID uuid.UUID
+	Name           string
+}
 
 var templateVarRe = regexp.MustCompile(`\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}`)
 
@@ -39,6 +51,8 @@ type RouteRule struct {
 	BodyTemplate     string   `json:"body_template,omitempty"`
 	LinkField        string   `json:"link_field,omitempty"`
 	LinkLabel        string   `json:"link_label,omitempty"`
+	NotifyMembers    bool     `json:"notify_members,omitempty"`
+	NotificationType string   `json:"notification_type,omitempty"`
 }
 
 // AvailableSubject represents a concrete event-bus subject exposed for channel binding presets.
@@ -139,6 +153,7 @@ func RegisterNoticeRoutes(
 	bus *busclient.Client,
 	pool *pgxpool.Pool,
 	msgCli messagingclient.Client,
+	notifier NoticeNotifier,
 	cfg *RoutesFile,
 	logger *slog.Logger,
 ) error {
@@ -194,7 +209,7 @@ func RegisterNoticeRoutes(
 		streamRules := rules
 
 		handler := consumer.HandlerFunc(func(ctx context.Context, evt event.Event) error {
-			return handleNoticeEvent(ctx, pool, durableName, evt, streamRules, msgCli, logger)
+			return handleNoticeEvent(ctx, pool, durableName, evt, streamRules, msgCli, notifier, logger)
 		})
 
 		if _, err := bus.SubscribeDurable(ctx, consumer.Config{
@@ -219,6 +234,7 @@ func handleNoticeEvent(
 	evt event.Event,
 	rules []compiledRule,
 	msgCli messagingclient.Client,
+	notifier NoticeNotifier,
 	logger *slog.Logger,
 ) error {
 	var alreadyConsumed bool
@@ -247,34 +263,37 @@ func handleNoticeEvent(
 	}
 
 	if len(matched) > 0 {
-		dynamicConvs, err := loadDynamicTargetConversations(ctx, pool, evt.Type)
+		dynamicChannels, err := loadDynamicTargetChannels(ctx, pool, evt.Type)
 		if err != nil {
 			return err
 		}
 
 		for _, cr := range matched {
-			staticConvs, err := resolveStaticChannelConversations(ctx, pool, cr.staticChannels)
+			staticChannels, err := resolveStaticChannels(ctx, pool, cr.staticChannels)
 			if err != nil {
 				return err
 			}
 
 			// Deduplicate union of static config channels and DB-bound channels.
-			targets := make(map[uuid.UUID]struct{}, len(staticConvs)+len(dynamicConvs))
-			for _, id := range staticConvs {
-				targets[id] = struct{}{}
+			targets := make(map[uuid.UUID]targetChannel, len(staticChannels)+len(dynamicChannels))
+			for _, tc := range staticChannels {
+				targets[tc.ConversationID] = tc
 			}
-			for _, id := range dynamicConvs {
-				targets[id] = struct{}{}
+			for _, tc := range dynamicChannels {
+				targets[tc.ConversationID] = tc
 			}
 			if len(targets) == 0 {
 				continue
 			}
 
 			content := buildNoticeContent(evt, dataMap, cr.rule)
-			for convID := range targets {
+			for convID, tc := range targets {
 				clientMsgID := fmt.Sprintf("evt:%s:%s:%s", evt.ID, cr.rule.Name, convID.String())
 				if err := msgCli.SendNotice(ctx, convID, clientMsgID, content); err != nil {
 					return err
+				}
+				if cr.rule.NotifyMembers && notifier != nil {
+					dispatchNoticeNotifications(ctx, pool, notifier, evt, cr.rule, tc, content, logger)
 				}
 			}
 
@@ -331,9 +350,9 @@ func buildNoticeContent(evt event.Event, data map[string]any, rule RouteRule) ma
 	return content
 }
 
-func loadDynamicTargetConversations(ctx context.Context, pool *pgxpool.Pool, eventType string) ([]uuid.UUID, error) {
+func loadDynamicTargetChannels(ctx context.Context, pool *pgxpool.Pool, eventType string) ([]targetChannel, error) {
 	rows, err := pool.Query(ctx, `
-		SELECT c.messaging_conversation_id
+		SELECT c.channel_id, c.server_id, c.messaging_conversation_id, c.name
 		FROM channel_integrations ci
 		JOIN channels c ON c.channel_id = ci.channel_id
 		WHERE ci.event_subject = $1
@@ -344,23 +363,23 @@ func loadDynamicTargetConversations(ctx context.Context, pool *pgxpool.Pool, eve
 		return nil, err
 	}
 	defer rows.Close()
-	var ids []uuid.UUID
+	var out []targetChannel
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var tc targetChannel
+		if err := rows.Scan(&tc.ChannelID, &tc.ServerID, &tc.ConversationID, &tc.Name); err != nil {
 			return nil, err
 		}
-		ids = append(ids, id)
+		out = append(out, tc)
 	}
-	return ids, rows.Err()
+	return out, rows.Err()
 }
 
-func resolveStaticChannelConversations(ctx context.Context, pool *pgxpool.Pool, channelIDs []uuid.UUID) ([]uuid.UUID, error) {
+func resolveStaticChannels(ctx context.Context, pool *pgxpool.Pool, channelIDs []uuid.UUID) ([]targetChannel, error) {
 	if len(channelIDs) == 0 {
 		return nil, nil
 	}
 	rows, err := pool.Query(ctx, `
-		SELECT messaging_conversation_id
+		SELECT channel_id, server_id, messaging_conversation_id, name
 		FROM channels
 		WHERE channel_id = ANY($1) AND archived_at IS NULL
 	`, channelIDs)
@@ -368,15 +387,80 @@ func resolveStaticChannelConversations(ctx context.Context, pool *pgxpool.Pool, 
 		return nil, err
 	}
 	defer rows.Close()
-	var ids []uuid.UUID
+	var out []targetChannel
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var tc targetChannel
+		if err := rows.Scan(&tc.ChannelID, &tc.ServerID, &tc.ConversationID, &tc.Name); err != nil {
 			return nil, err
 		}
-		ids = append(ids, id)
+		out = append(out, tc)
 	}
-	return ids, rows.Err()
+	return out, rows.Err()
+}
+
+func dispatchNoticeNotifications(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	notifier NoticeNotifier,
+	evt event.Event,
+	rule RouteRule,
+	ch targetChannel,
+	content map[string]any,
+	logger *slog.Logger,
+) {
+	rows, err := pool.Query(ctx, `SELECT user_id FROM server_members WHERE server_id = $1`, ch.ServerID)
+	if err != nil {
+		logger.Warn("load server members for notice notification failed", "channel_id", ch.ChannelID, "error", err)
+		return
+	}
+	defer rows.Close()
+
+	var members []uuid.UUID
+	for rows.Next() {
+		var uid uuid.UUID
+		if err := rows.Scan(&uid); err == nil {
+			members = append(members, uid)
+		}
+	}
+	if len(members) == 0 {
+		return
+	}
+
+	notifType := strings.TrimSpace(rule.NotificationType)
+	if notifType == "" {
+		notifType = "channel.notice"
+	}
+	title, _ := content["title"].(string)
+	if strings.TrimSpace(title) == "" {
+		title = "#" + ch.Name
+	}
+	body, _ := content["text"].(string)
+	if len([]rune(body)) > 160 {
+		body = string([]rune(body)[:160]) + "…"
+	}
+
+	const batchSize = 200
+	for start := 0; start < len(members); start += batchSize {
+		end := min(start+batchSize, len(members))
+		if err := notifier.Dispatch(ctx, notify.DispatchRequest{
+			NotificationType: notifType,
+			RecipientUserIDs: members[start:end],
+			ScopeKey:         "ch:" + ch.ChannelID.String(),
+			Target:           &notify.Target{Type: "channel", ID: ch.ChannelID.String()},
+			Title:            title,
+			Body:             body,
+			DeepLink:         fmt.Sprintf("/servers/%s/channels/%s", ch.ServerID.String(), ch.ChannelID.String()),
+			Metadata: map[string]any{
+				"server_id":  ch.ServerID.String(),
+				"channel_id": ch.ChannelID.String(),
+				"event_type": evt.Type,
+			},
+			DedupKey: fmt.Sprintf("evt:%s:%s:%s", evt.ID, rule.Name, ch.ChannelID.String()),
+			Priority: "normal",
+		}); err != nil {
+			logger.Warn("dispatch notice notification failed", "channel_id", ch.ChannelID, "error", err)
+		}
+	}
 }
 
 func renderTemplate(tmpl string, data map[string]any) string {

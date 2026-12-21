@@ -378,8 +378,11 @@ func (s *Service) ListMyChannels(ctx context.Context, userID uuid.UUID) ([]Chann
 	return out, rows.Err()
 }
 
+const maxNotifyRecipients = 50
+
 // NotifyMessageEvent validates server membership for both actor and recipients,
-// strips self-notifications, and dispatches a channel-scoped notification.
+// resolves the authoritative actor name from DB, strips self-notifications,
+// and dispatches a channel-scoped notification.
 func (s *Service) NotifyMessageEvent(ctx context.Context, actorID, channelID uuid.UUID, in MessageNotifyInput) error {
 	if s.notifier == nil {
 		return nil
@@ -388,7 +391,7 @@ func (s *Service) NotifyMessageEvent(ctx context.Context, actorID, channelID uui
 		return ErrInvalidInput
 	}
 	in.MessageID = strings.TrimSpace(in.MessageID)
-	if in.MessageID == "" || len(in.RecipientUserIDs) == 0 {
+	if in.MessageID == "" || len(in.RecipientUserIDs) == 0 || len(in.RecipientUserIDs) > maxNotifyRecipients {
 		return ErrInvalidInput
 	}
 
@@ -409,12 +412,18 @@ func (s *Service) NotifyMessageEvent(ctx context.Context, actorID, channelID uui
 		return err
 	}
 
-	// Keep only recipients who actually belong to this server and are not the actor.
+	// Keep unique recipients who are not the actor.
+	seen := make(map[uuid.UUID]struct{}, len(in.RecipientUserIDs))
 	candidates := make([]uuid.UUID, 0, len(in.RecipientUserIDs))
 	for _, id := range in.RecipientUserIDs {
-		if id != uuid.Nil && id != actorID {
-			candidates = append(candidates, id)
+		if id == uuid.Nil || id == actorID {
+			continue
 		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		candidates = append(candidates, id)
 	}
 	if len(candidates) == 0 {
 		return nil
@@ -442,10 +451,18 @@ func (s *Service) NotifyMessageEvent(ctx context.Context, actorID, channelID uui
 		return err
 	}
 
-	actorName := strings.TrimSpace(in.ActorName)
+	// Always load authoritative actor name from local users table (never trust client-supplied actor_name).
+	var actorName string
+	_ = s.db.QueryRow(ctx, `
+		SELECT COALESCE(NULLIF(BTRIM(display_name), ''), username)
+		FROM users
+		WHERE user_id = $1
+	`, actorID).Scan(&actorName)
+	actorName = strings.TrimSpace(actorName)
 	if actorName == "" {
 		actorName = "Xamt"
 	}
+
 	title := actorName + " ᠴᠢᠮᠠᠢ ᠳᠤᠷᠠᠳᠪᠠ · #" + channelName
 	if in.Type == "message.reply" {
 		title = actorName + " ᠬᠠᠷᠢᠭᠤᠯᠪᠠ · #" + channelName

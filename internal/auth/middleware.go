@@ -3,6 +3,8 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -12,15 +14,22 @@ import (
 	"github.com/google/uuid"
 )
 
-const maxIntrospectCacheEntries = 10000
+const (
+	maxIntrospectCacheEntries = 10000
+	maxIntrospectBodyBytes    = 64 << 10
+	maxRevokedEntries         = 10000
+)
+
+var errUnauthorized = errors.New("unauthorized")
 
 type userCtxKey struct{}
 type adminCtxKey struct{}
 
 type cachedToken struct {
-	UserID    uuid.UUID
-	IsAdmin   bool
-	ExpiresAt time.Time
+	UserID         uuid.UUID
+	IsAdmin        bool
+	CacheExpiresAt time.Time
+	TokenExpiresAt time.Time
 }
 
 type Verifier struct {
@@ -31,8 +40,9 @@ type Verifier struct {
 	adminIDs     map[uuid.UUID]struct{}
 	httpClient   *http.Client
 
-	mu    sync.Mutex
-	cache map[string]cachedToken
+	mu        sync.Mutex
+	cache     map[string]cachedToken
+	revokedAt map[uuid.UUID]time.Time
 }
 
 func NewVerifier(baseURL, clientID, clientSecret string, cacheTTL time.Duration, adminUserIDs []uuid.UUID) *Verifier {
@@ -53,6 +63,7 @@ func NewVerifier(baseURL, clientID, clientSecret string, cacheTTL time.Duration,
 		adminIDs:     admins,
 		httpClient:   &http.Client{Timeout: 5 * time.Second},
 		cache:        make(map[string]cachedToken),
+		revokedAt:    make(map[uuid.UUID]time.Time),
 	}
 }
 
@@ -69,7 +80,7 @@ func (v *Verifier) Middleware(next http.Handler) http.Handler {
 			return
 		}
 
-		uid, isAdmin, err := v.verify(r.Context(), tok)
+		uid, isAdmin, err := v.VerifyToken(r.Context(), tok)
 		if err != nil {
 			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
 			return
@@ -92,8 +103,23 @@ func IsAdminFromContext(ctx context.Context) bool {
 }
 
 func (v *Verifier) InvalidateUser(userID uuid.UUID) {
+	if userID == uuid.Nil {
+		return
+	}
+	now := time.Now().UTC()
 	v.mu.Lock()
 	defer v.mu.Unlock()
+
+	if len(v.revokedAt) >= maxRevokedEntries {
+		cutoff := now.Add(-2 * v.cacheTTL)
+		for uid, ts := range v.revokedAt {
+			if ts.Before(cutoff) {
+				delete(v.revokedAt, uid)
+			}
+		}
+	}
+	v.revokedAt[userID] = now
+
 	for k, entry := range v.cache {
 		if entry.UserID == userID {
 			delete(v.cache, k)
@@ -101,13 +127,14 @@ func (v *Verifier) InvalidateUser(userID uuid.UUID) {
 	}
 }
 
-func (v *Verifier) verify(ctx context.Context, rawToken string) (uuid.UUID, bool, error) {
+// VerifyToken validates an mgl-id Bearer token and resolves whether the user is a platform admin.
+func (v *Verifier) VerifyToken(ctx context.Context, rawToken string) (uuid.UUID, bool, error) {
 	key := sha256Hex(rawToken)
-	now := time.Now().UTC()
+	startedAt := time.Now().UTC()
 
 	v.mu.Lock()
 	if entry, ok := v.cache[key]; ok {
-		if now.Before(entry.ExpiresAt) {
+		if startedAt.Before(entry.CacheExpiresAt) && (entry.TokenExpiresAt.IsZero() || startedAt.Before(entry.TokenExpiresAt)) {
 			v.mu.Unlock()
 			return entry.UserID, entry.IsAdmin, nil
 		}
@@ -130,7 +157,7 @@ func (v *Verifier) verify(ctx context.Context, rawToken string) (uuid.UUID, bool
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return uuid.Nil, false, http.ErrNoCookie
+		return uuid.Nil, false, errUnauthorized
 	}
 
 	var payload struct {
@@ -140,12 +167,26 @@ func (v *Verifier) verify(ctx context.Context, rawToken string) (uuid.UUID, bool
 		Role   string   `json:"role"`
 		Roles  []string `json:"roles"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil || !payload.Active {
-		return uuid.Nil, false, http.ErrNoCookie
+	limited := io.LimitReader(resp.Body, maxIntrospectBodyBytes)
+	if err := json.NewDecoder(limited).Decode(&payload); err != nil || !payload.Active {
+		return uuid.Nil, false, errUnauthorized
 	}
 	uid, err := uuid.Parse(payload.Sub)
 	if err != nil {
 		return uuid.Nil, false, err
+	}
+
+	now := time.Now().UTC()
+	var tokenExp time.Time
+	cacheExp := now.Add(v.cacheTTL)
+	if payload.Exp > 0 {
+		tokenExp = time.Unix(payload.Exp, 0).UTC()
+		if !tokenExp.After(now) {
+			return uuid.Nil, false, errUnauthorized
+		}
+		if tokenExp.Before(cacheExp) {
+			cacheExp = tokenExp
+		}
 	}
 
 	_, isAdmin := v.adminIDs[uid]
@@ -153,18 +194,15 @@ func (v *Verifier) verify(ctx context.Context, rawToken string) (uuid.UUID, bool
 		isAdmin = hasAdminRole(payload.Role, payload.Roles)
 	}
 
-	exp := now.Add(v.cacheTTL)
-	if payload.Exp > 0 {
-		tExp := time.Unix(payload.Exp, 0).UTC()
-		if tExp.Before(exp) {
-			exp = tExp
-		}
+	v.mu.Lock()
+	if revAt, ok := v.revokedAt[uid]; ok && !revAt.Before(startedAt) {
+		v.mu.Unlock()
+		return uuid.Nil, false, errUnauthorized
 	}
-	if exp.After(now) {
-		v.mu.Lock()
+	if cacheExp.After(now) {
 		if len(v.cache) >= maxIntrospectCacheEntries {
 			for k, entry := range v.cache {
-				if !now.Before(entry.ExpiresAt) {
+				if !now.Before(entry.CacheExpiresAt) {
 					delete(v.cache, k)
 				}
 			}
@@ -172,9 +210,15 @@ func (v *Verifier) verify(ctx context.Context, rawToken string) (uuid.UUID, bool
 				clear(v.cache)
 			}
 		}
-		v.cache[key] = cachedToken{UserID: uid, IsAdmin: isAdmin, ExpiresAt: exp}
-		v.mu.Unlock()
+		v.cache[key] = cachedToken{
+			UserID:         uid,
+			IsAdmin:        isAdmin,
+			CacheExpiresAt: cacheExp,
+			TokenExpiresAt: tokenExp,
+		}
 	}
+	v.mu.Unlock()
+
 	return uid, isAdmin, nil
 }
 

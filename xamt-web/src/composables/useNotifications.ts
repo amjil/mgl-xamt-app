@@ -395,6 +395,12 @@ export function useNotifications(options: {
       onRead: () => {
         void refreshUnreadCount();
       },
+      onDeleted: (evt) => {
+        if (evt?.notification_id) {
+          items.value = items.value.filter((n) => n.notification_id !== evt.notification_id);
+        }
+        void refreshUnreadCount();
+      },
     });
   });
 

@@ -1,4 +1,4 @@
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, onScopeDispose, reactive, ref, watch } from 'vue';
 import { useMessaging, type Attachment, type UIMessage } from '@mgl-messaging';
 import {
   XamtApiClient,
@@ -62,6 +62,80 @@ export function useXamtWorkspace(
   const grantCache = new Map<string, CachedGrant>();
   const reactionsByMsg = reactive<Record<string, ReactionsMap>>({});
   const fetchedReactionMsgs = new Set<string>();
+
+  interface PendingNotifyEntry {
+    serverId: string;
+    channelId: string;
+    convId: string;
+    text: string;
+    actorName: string;
+    replyTo?: ReplyRef | null;
+    queuedAt: number;
+  }
+
+  const pendingNotifies = new Map<string, PendingNotifyEntry>();
+
+  function hasNotificationTargets(text: string, replyTo?: ReplyRef | null): boolean {
+    if (replyTo) return true;
+    return /@[\p{L}\p{N}_.-]{2,32}/u.test(text);
+  }
+
+  function tryDispatchConfirmed(msg: {
+    message_id: string;
+    client_message_id?: string;
+    delivery_status?: string;
+  }): void {
+    const cid = msg.client_message_id;
+    if (!cid || !pendingNotifies.has(cid)) return;
+    if (msg.delivery_status && msg.delivery_status !== 'sent') return;
+    if (!msg.message_id || msg.message_id.startsWith('local:')) return;
+
+    const entry = pendingNotifies.get(cid)!;
+    pendingNotifies.delete(cid);
+    dispatchMessageNotifications({
+      serverId: entry.serverId,
+      channelId: entry.channelId,
+      messageId: msg.message_id,
+      text: entry.text,
+      actorName: entry.actorName,
+      replyTo: entry.replyTo,
+    });
+  }
+
+  function scanConfirmedNotifications(): void {
+    if (pendingNotifies.size === 0) return;
+    const cutoff = Date.now() - 10 * 60 * 1000;
+    for (const [cid, entry] of pendingNotifies.entries()) {
+      if (entry.queuedAt < cutoff) {
+        pendingNotifies.delete(cid);
+        continue;
+      }
+      const list = messaging.messagesByConv[entry.convId];
+      if (!list?.length) continue;
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i].client_message_id === cid) {
+          tryDispatchConfirmed(list[i]);
+          break;
+        }
+      }
+    }
+  }
+
+  const offNotifyMsgNew = messaging.client.on('messageNew', (msg) => {
+    tryDispatchConfirmed(msg);
+  });
+
+  watch(
+    () => Object.values(messaging.messagesByConv),
+    () => {
+      scanConfirmedNotifications();
+    },
+  );
+
+  onScopeDispose(() => {
+    offNotifyMsgNew();
+    pendingNotifies.clear();
+  });
 
   let serverSelectSeq = 0;
   let channelSelectSeq = 0;
@@ -300,13 +374,14 @@ export function useXamtWorkspace(
   }
 
   function dispatchMessageNotifications(params: {
+    serverId: string;
     channelId: string;
     messageId: string;
     text: string;
     actorName: string;
     replyTo?: ReplyRef | null;
   }): void {
-    const members = activeMembers.value;
+    const members = membersByServer[params.serverId] ?? activeMembers.value;
     const replyRecipients = new Set<string>();
     const mentionRecipients = new Set<string>();
 
@@ -534,14 +609,21 @@ export function useXamtWorkspace(
     }
 
     const msgType = attachments.length > 0 && !trimmed ? attachments[0].attachment_type : 'text';
-    const messageId = await messaging.sendOptimistic(convId, msgType, content, { attachments });
-    dispatchMessageNotifications({
-      channelId: activeChannelId.value,
-      messageId,
-      text: trimmed,
-      actorName: currentUser.display_name || currentUser.username,
-      replyTo: opts?.replyTo,
-    });
+    const targetServerId = activeServerId.value;
+    const targetChannelId = activeChannelId.value;
+    const clientMsgId = await messaging.sendOptimistic(convId, msgType, content, { attachments });
+    if (targetChannelId && hasNotificationTargets(trimmed, opts?.replyTo)) {
+      pendingNotifies.set(clientMsgId, {
+        serverId: targetServerId,
+        channelId: targetChannelId,
+        convId,
+        text: trimmed,
+        actorName: currentUser.display_name || currentUser.username,
+        replyTo: opts?.replyTo,
+        queuedAt: Date.now(),
+      });
+      scanConfirmedNotifications();
+    }
     if (messaging.jumpViewByConv[convId]) {
       exitActiveJumpMode();
     }
@@ -588,6 +670,7 @@ export function useXamtWorkspace(
     searchMessages: messaging.client.searchMessages.bind(messaging.client),
     unreadByChannel,
     usersById,
+    ensureUsersLoaded,
     reactionsByMsg,
     toggleReaction,
     boot,
