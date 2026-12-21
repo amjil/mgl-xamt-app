@@ -2,6 +2,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import {
   NotificationApiClient,
   type NotificationItem,
+  type NotificationPreference,
 } from '../api/notifications';
 import type { ChannelIndexItem } from '../api/xamt';
 
@@ -12,6 +13,16 @@ export interface IncomingAlert {
   body: string;
   deepLink: string;
   scopeKey: string;
+}
+
+export type NotificationDrawerMode = 'inbox' | 'preferences';
+
+export interface EffectivePrefState {
+  inboxEnabled: boolean;
+  pushEnabled: boolean;
+  inherited: boolean;
+  mandatory: boolean;
+  pushMandatory: boolean;
 }
 
 export function useNotifications(options: {
@@ -33,6 +44,158 @@ export function useNotifications(options: {
   const unreadByApp = ref<Record<string, number>>({});
   const unreadByScope = ref<Record<string, number>>({});
   const isPageVisible = ref(typeof document !== 'undefined' ? document.visibilityState === 'visible' : true);
+
+  const drawerMode = ref<NotificationDrawerMode>('inbox');
+  const prefApp = ref('xamt');
+  const preferences = ref<NotificationPreference[]>([]);
+  const mandatoryTypes = ref<string[]>(['security.alert']);
+  const prefsLoading = ref(false);
+  const prefsLoaded = ref(false);
+  const prefsError = ref('');
+  const savingPrefKeys = ref<Record<string, boolean>>({});
+
+  function prefKey(appId: string, notificationType: string): string {
+    return `${appId}:${notificationType}`;
+  }
+
+  async function loadPreferences(force = false): Promise<void> {
+    if (prefsLoading.value || (prefsLoaded.value && !force)) return;
+    prefsLoading.value = true;
+    prefsError.value = '';
+    try {
+      const res = await api.listPreferences();
+      preferences.value = res.items ?? [];
+      if (res.mandatory_types?.length) {
+        mandatoryTypes.value = res.mandatory_types;
+      }
+      prefsLoaded.value = true;
+    } catch (err) {
+      prefsError.value = err instanceof Error ? err.message : 'Failed to load preferences';
+    } finally {
+      prefsLoading.value = false;
+    }
+  }
+
+  function setDrawerMode(mode: NotificationDrawerMode): void {
+    drawerMode.value = mode;
+    if (mode === 'preferences') {
+      if (appFilter.value) {
+        prefApp.value = appFilter.value;
+      }
+      void loadPreferences();
+    } else {
+      void loadInbox(true);
+    }
+  }
+
+  function setPrefApp(appId: string): void {
+    prefApp.value = appId;
+    if (!prefsLoaded.value) {
+      void loadPreferences();
+    }
+  }
+
+  /**
+   * Mirrors backend ResolveEffectivePreference:
+   * exact type > app wildcard '*' > server default (true/true), with mandatory lock.
+   */
+  function resolvePreference(appId: string, notificationType: string): EffectivePrefState {
+    const wildcard = preferences.value.find(
+      (p) => p.app_id === appId && p.notification_type === '*',
+    );
+    const exact =
+      notificationType === '*'
+        ? wildcard
+        : preferences.value.find(
+            (p) => p.app_id === appId && p.notification_type === notificationType,
+          );
+
+    const isMandatory =
+      notificationType !== '*' && mandatoryTypes.value.includes(notificationType);
+    const isPushMandatory = notificationType === 'security.alert';
+
+    let inboxEnabled = true;
+    let pushEnabled = true;
+    if (wildcard) {
+      inboxEnabled = wildcard.inbox_enabled;
+      pushEnabled = wildcard.push_enabled;
+    }
+    if (exact) {
+      inboxEnabled = exact.inbox_enabled;
+      pushEnabled = exact.push_enabled;
+    }
+    if (isMandatory) {
+      inboxEnabled = true;
+      if (isPushMandatory) pushEnabled = true;
+    }
+
+    return {
+      inboxEnabled,
+      pushEnabled,
+      inherited: notificationType !== '*' && !exact,
+      mandatory: isMandatory,
+      pushMandatory: isPushMandatory,
+    };
+  }
+
+  async function updatePreference(input: {
+    appId: string;
+    notificationType: string;
+    inboxEnabled: boolean;
+    pushEnabled: boolean;
+  }): Promise<void> {
+    const key = prefKey(input.appId, input.notificationType);
+    if (savingPrefKeys.value[key]) return;
+
+    prefsError.value = '';
+    const prevList = preferences.value.map((p) => ({ ...p }));
+    const optimistic: NotificationPreference = {
+      user_id: prevList[0]?.user_id ?? '',
+      app_id: input.appId,
+      notification_type: input.notificationType,
+      inbox_enabled: input.inboxEnabled,
+      push_enabled: input.pushEnabled,
+      updated_at: new Date().toISOString(),
+    };
+
+    const idx = preferences.value.findIndex(
+      (p) => p.app_id === input.appId && p.notification_type === input.notificationType,
+    );
+    if (idx >= 0) {
+      preferences.value = [
+        ...preferences.value.slice(0, idx),
+        optimistic,
+        ...preferences.value.slice(idx + 1),
+      ];
+    } else {
+      preferences.value = [...preferences.value, optimistic];
+    }
+
+    savingPrefKeys.value = { ...savingPrefKeys.value, [key]: true };
+    try {
+      const saved = await api.upsertPreference(input.appId, input.notificationType, {
+        inbox_enabled: input.inboxEnabled,
+        push_enabled: input.pushEnabled,
+      });
+      const savedIdx = preferences.value.findIndex(
+        (p) => p.app_id === saved.app_id && p.notification_type === saved.notification_type,
+      );
+      if (savedIdx >= 0) {
+        preferences.value = [
+          ...preferences.value.slice(0, savedIdx),
+          saved,
+          ...preferences.value.slice(savedIdx + 1),
+        ];
+      }
+    } catch (err) {
+      preferences.value = prevList;
+      prefsError.value = err instanceof Error ? err.message : 'Failed to save preference';
+    } finally {
+      const nextSaving = { ...savingPrefKeys.value };
+      delete nextSaving[key];
+      savingPrefKeys.value = nextSaving;
+    }
+  }
 
   let stopStream: (() => void) | null = null;
 
@@ -121,7 +284,11 @@ export function useNotifications(options: {
 
   async function openDrawer(): Promise<void> {
     drawerOpen.value = true;
-    await Promise.all([loadInbox(true), refreshUnreadCount()]);
+    if (drawerMode.value === 'preferences') {
+      await Promise.all([loadPreferences(true), refreshUnreadCount()]);
+    } else {
+      await Promise.all([loadInbox(true), refreshUnreadCount()]);
+    }
   }
 
   async function setAppFilter(appId: string): Promise<void> {
@@ -255,5 +422,17 @@ export function useNotifications(options: {
     markAllRead,
     deleteItem,
     refreshUnreadCount,
+    drawerMode,
+    prefApp,
+    preferences,
+    mandatoryTypes,
+    prefsLoading,
+    prefsError,
+    savingPrefKeys,
+    setDrawerMode,
+    setPrefApp,
+    loadPreferences,
+    resolvePreference,
+    updatePreference,
   };
 }

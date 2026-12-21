@@ -875,18 +875,27 @@ function isMongolianModal(mode: ModalKind): boolean {
     <template v-if="notif.drawerOpen.value">
       <div class="xamt-member-backdrop" @click="notif.drawerOpen.value = false" />
       <NotificationDrawer
+        :mode="notif.drawerMode.value"
         :items="notif.items.value"
         :app-filter="notif.appFilter.value"
+        :pref-app="notif.prefApp.value"
         :total-unread="notif.totalUnread.value"
         :loading="notif.loading.value"
         :loading-more="notif.loadingMore.value"
         :has-more="Boolean(notif.nextCursor.value)"
+        :prefs-loading="notif.prefsLoading.value"
+        :prefs-error="notif.prefsError.value"
+        :saving-pref-keys="notif.savingPrefKeys.value"
+        :resolve-preference="notif.resolvePreference"
         @close="notif.drawerOpen.value = false"
+        @set-mode="notif.setDrawerMode"
         @select-app="notif.setAppFilter"
+        @select-pref-app="notif.setPrefApp"
         @open-item="handleOpenNotification"
         @delete-item="notif.deleteItem"
         @mark-all-read="notif.markAllRead"
         @load-more="notif.loadInbox(false)"
+        @update-preference="notif.updatePreference"
       />
     </template>
 

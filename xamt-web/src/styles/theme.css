@@ -3999,3 +3999,171 @@ mgl-candidates[variant="bar"] {
     block-size: 2.65rem;
   }
 }
+
+/* ==========================================================================
+   Notification Preferences Panel (Inside NotificationDrawer)
+   ========================================================================== */
+
+.xamt-pref-list {
+  gap: 0.6rem;
+}
+
+.xamt-pref-card {
+  flex: 0 0 auto;
+  height: 100%;
+  width: 6.8rem;
+  padding: 0.7rem 0.55rem;
+  border-radius: 0.8rem;
+  background: var(--mn-surface);
+  border: 1px solid var(--mn-line);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.55rem;
+  box-sizing: border-box;
+}
+
+.xamt-pref-card.is-master {
+  background: #f0f6ff;
+  border-color: rgba(37, 99, 235, 0.28);
+  border-left: 3px solid var(--mn-indigo);
+}
+
+.xamt-pref-card.is-mandatory {
+  background: #f8f7ff;
+  border-color: rgba(79, 70, 229, 0.24);
+}
+
+.xamt-pref-card-head {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.32rem;
+  padding-right: 0.38rem;
+  border-right: 1px solid var(--mn-line);
+}
+
+.xamt-pref-badge {
+  text-orientation: sideways;
+  font-family: var(--mn-font-ui);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--mn-indigo);
+  background: rgba(79, 70, 229, 0.12);
+  padding: 0.28rem 0.16rem;
+  border-radius: 0.35rem;
+  white-space: nowrap;
+}
+
+.xamt-pref-code {
+  text-orientation: sideways;
+  font-family: var(--mn-font-ui);
+  font-size: 10px;
+  color: var(--mn-muted);
+  white-space: nowrap;
+}
+
+.xamt-pref-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--mn-text);
+  line-height: 1.45;
+}
+
+.xamt-pref-lock {
+  font-size: 12.5px;
+  color: var(--mn-indigo);
+  opacity: 0.85;
+}
+
+.xamt-pref-hint {
+  text-orientation: sideways;
+  font-family: var(--mn-font-ui);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--mn-muted);
+  opacity: 0.7;
+}
+
+.xamt-pref-switches {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.45rem;
+}
+
+.xamt-pref-row {
+  flex: 0 0 auto;
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: 0.55rem;
+  padding: 0.45rem 0.28rem;
+  background: rgba(228, 237, 248, 0.4);
+  color: var(--mn-text);
+  display: flex;
+  flex-direction: row; /* top -> bottom in vertical-lr */
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.xamt-pref-row:hover:not(:disabled) {
+  background: #e8f1fd;
+  border-color: rgba(37, 99, 235, 0.22);
+}
+
+.xamt-pref-row:disabled {
+  cursor: not-allowed;
+}
+
+.xamt-pref-row.is-dim {
+  opacity: 0.48;
+}
+
+.xamt-pref-row-label {
+  font-size: 14.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.xamt-switch {
+  writing-mode: horizontal-tb;
+  position: relative;
+  flex-shrink: 0;
+  width: 2rem;
+  height: 1.15rem;
+  border-radius: 999px;
+  background: #cbd5e1;
+  transition: background-color 150ms ease;
+}
+
+.xamt-switch.is-on {
+  background: var(--mn-indigo);
+}
+
+.xamt-switch.is-locked {
+  opacity: 0.6;
+}
+
+.xamt-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: calc(1.15rem - 4px);
+  height: calc(1.15rem - 4px);
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 28, 52, 0.22);
+  transition: transform 150ms ease;
+}
+
+.xamt-switch.is-on .xamt-switch-thumb {
+  transform: translateX(0.85rem);
+}

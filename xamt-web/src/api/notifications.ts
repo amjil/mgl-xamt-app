@@ -37,6 +37,20 @@ export interface UnreadCountResponse {
   by_scope: Record<string, number>;
 }
 
+export interface NotificationPreference {
+  user_id: string;
+  app_id: string;
+  notification_type: string;
+  inbox_enabled: boolean;
+  push_enabled: boolean;
+  updated_at: string;
+}
+
+export interface PreferencesListResponse {
+  items: NotificationPreference[];
+  mandatory_types: string[];
+}
+
 export interface StreamHandlers {
   onCreated?: (payload: {
     notification_id: string;
@@ -126,6 +140,24 @@ export class NotificationApiClient {
 
   softDelete(notificationId: string): Promise<void> {
     return this.request<void>('DELETE', `/api/v1/notifications/${encodeURIComponent(notificationId)}`);
+  }
+
+  listPreferences(appId = ''): Promise<PreferencesListResponse> {
+    const qs = appId ? `?app_id=${encodeURIComponent(appId)}` : '';
+    return this.request<PreferencesListResponse>('GET', `/api/v1/preferences${qs}`);
+  }
+
+  upsertPreference(
+    appId: string,
+    notificationType: string,
+    payload: { inbox_enabled: boolean; push_enabled: boolean },
+  ): Promise<NotificationPreference> {
+    // encodeURIComponent preserves '*' unencoded for /api/v1/preferences/{app_id}/*
+    return this.request<NotificationPreference>(
+      'PUT',
+      `/api/v1/preferences/${encodeURIComponent(appId)}/${encodeURIComponent(notificationType)}`,
+      payload,
+    );
   }
 
   /**
