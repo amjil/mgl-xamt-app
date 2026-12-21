@@ -48,6 +48,21 @@ export interface AvailableEventSubject {
   admin_only?: boolean
 }
 
+export interface ChannelIndexItem {
+  server_id: string
+  channel_id: string
+  name: string
+  messaging_conversation_id: string
+}
+
+export interface ChannelNotifyPayload {
+  type: "message.reply" | "message.mention"
+  recipient_user_ids: string[]
+  message_id: string
+  actor_name: string
+  excerpt: string
+}
+
 export interface ServerInvite {
   code: string
   server_id: string
@@ -115,7 +130,7 @@ export class XamtApiClient {
       const text = await res.text().catch(() => "")
       throw new Error(`HTTP ${res.status}: ${text || res.statusText}`)
     }
-    if (res.status === 204) return undefined as T
+    if (res.status === 204 || res.status === 202) return undefined as T
     return (await res.json()) as T
   }
 
@@ -155,9 +170,28 @@ export class XamtApiClient {
     return this.request<{ server_id: string }>("POST", `/api/v1/invites/${encodeURIComponent(code)}/join`)
   }
 
+  async listMyChannels(): Promise<ChannelIndexItem[]> {
+    const res = await this.request<{ items: ChannelIndexItem[] }>(
+      "GET",
+      "/api/v1/me/channels"
+    )
+    return res.items ?? []
+  }
+
   async listChannels(serverId: string): Promise<XamtChannel[]> {
     const res = await this.request<{ items: XamtChannel[] }>("GET", `/api/v1/servers/${serverId}/channels`)
     return res.items ?? []
+  }
+
+  async notifyChannel(
+    channelId: string,
+    payload: ChannelNotifyPayload
+  ): Promise<void> {
+    await this.request<void>(
+      "POST",
+      `/api/v1/channels/${encodeURIComponent(channelId)}/notify`,
+      payload
+    )
   }
 
   async listMembers(serverId: string): Promise<ServerMember[]> {

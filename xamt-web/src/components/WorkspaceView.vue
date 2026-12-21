@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { useXamtWorkspace } from '../composables/useXamtWorkspace';
+import { useNotifications } from '../composables/useNotifications';
 import type {
   AvailableEventSubject,
   ChannelIntegration,
@@ -9,12 +10,14 @@ import type {
   UserProfile,
   XamtChannel,
 } from '../api/xamt';
+import type { NotificationItem } from '../api/notifications';
 import { copyText } from '../utils/clipboard';
 import ServerRail from './ServerRail.vue';
 import ChannelRail from './ChannelRail.vue';
 import MessageTimeline from './MessageTimeline.vue';
 import MessageComposer from './MessageComposer.vue';
 import MemberPanel from './MemberPanel.vue';
+import NotificationDrawer from './NotificationDrawer.vue';
 import VerticalTextInput from './VerticalTextInput.vue';
 
 const props = defineProps<{
@@ -130,6 +133,42 @@ function showError(err: unknown): void {
   showToast(err instanceof Error ? err.message : String(err), 'error');
 }
 
+const notif = useNotifications({
+  getAccessToken: props.getAccessToken,
+  activeChannelId: ws.activeChannelId,
+  allChannels: ws.allChannels,
+  onIncomingAlert: (alert) => {
+    showToast(`${alert.title}${alert.body ? ` — ${alert.body}` : ''}`);
+  },
+});
+
+async function handleOpenNotification(item: NotificationItem): Promise<void> {
+  await notif.markItemRead(item);
+  notif.drawerOpen.value = false;
+
+  // Jump directly to target Server + Channel for Xamt notifications
+  if (item.app_id === 'xamt') {
+    const serverId = String(item.metadata?.server_id || '');
+    let channelId = String(item.metadata?.channel_id || '');
+    if (!channelId && item.scope_key?.startsWith('ch:')) {
+      channelId = item.scope_key.slice(3);
+    }
+    if (!channelId && item.deep_link) {
+      const m = item.deep_link.match(/\/channels\/([0-9a-f-]{36})/i);
+      if (m) channelId = m[1];
+    }
+    if (channelId) {
+      await ws.jumpToChannel(serverId, channelId);
+      return;
+    }
+  }
+
+  // External Nomio / Zangila deep_link
+  if (item.deep_link && /^https?:\/\//i.test(item.deep_link)) {
+    window.open(item.deep_link, '_blank', 'noopener,noreferrer');
+  }
+}
+
 function onGlobalKeydown(e: KeyboardEvent): void {
   if (lightbox.value) {
     if (e.key === 'Escape') {
@@ -147,6 +186,7 @@ function onGlobalKeydown(e: KeyboardEvent): void {
     return;
   }
   if (modalMode.value) modalMode.value = '';
+  else if (notif.drawerOpen.value) notif.drawerOpen.value = false;
   else if (showMembers.value) showMembers.value = false;
   else if (drawerOpen.value) drawerOpen.value = false;
   else if (replyTarget.value) replyTarget.value = null;
@@ -539,6 +579,22 @@ function isMongolianModal(mode: ModalKind): boolean {
       </button>
 
       <button
+        type="button"
+        class="xamt-icon-btn xamt-mobile-notif-btn"
+        aria-label="Notifications"
+        title="ᠮᠡᠳᠡᠭᠳᠡᠯ"
+        @click="notif.openDrawer()"
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+        </svg>
+        <span v-if="notif.totalUnread.value > 0" class="xamt-mobile-notif-dot">
+          {{ notif.totalUnread.value > 9 ? '9+' : notif.totalUnread.value }}
+        </span>
+      </button>
+
+      <button
         v-if="ws.activeServer.value"
         type="button"
         class="xamt-icon-btn"
@@ -565,10 +621,13 @@ function isMongolianModal(mode: ModalKind): boolean {
         :active-server-id="ws.activeServerId.value"
         :user="user"
         :connection-state="ws.messaging.connectionState.value"
+        :notify-by-server="notif.notifyByServer.value"
+        :total-unread="notif.totalUnread.value"
         @select="handleSelectServer"
         @create="openModal('createServer')"
         @join="openModal('joinServer')"
         @logout="emit('logout')"
+        @open-notifications="notif.openDrawer"
       />
 
       <ChannelRail
@@ -576,6 +635,7 @@ function isMongolianModal(mode: ModalKind): boolean {
         :channels="ws.activeChannels.value"
         :active-channel-id="ws.activeChannelId.value"
         :unread-by-channel="ws.unreadByChannel.value"
+        :notify-by-channel="notif.notifyByChannel.value"
         @select="handleSelectChannel"
         @create-channel="openModal('createChannel')"
         @edit-channel="openEditChannelModal"
@@ -686,6 +746,24 @@ function isMongolianModal(mode: ModalKind): boolean {
         @toggle-admin="handleToggleAdmin"
         @kick="handleKickMember"
         @close="showMembers = false"
+      />
+    </template>
+
+    <template v-if="notif.drawerOpen.value">
+      <div class="xamt-member-backdrop" @click="notif.drawerOpen.value = false" />
+      <NotificationDrawer
+        :items="notif.items.value"
+        :app-filter="notif.appFilter.value"
+        :total-unread="notif.totalUnread.value"
+        :loading="notif.loading.value"
+        :loading-more="notif.loadingMore.value"
+        :has-more="Boolean(notif.nextCursor.value)"
+        @close="notif.drawerOpen.value = false"
+        @select-app="notif.setAppFilter"
+        @open-item="handleOpenNotification"
+        @delete-item="notif.deleteItem"
+        @mark-all-read="notif.markAllRead"
+        @load-more="notif.loadInbox(false)"
       />
     </template>
   </Teleport>

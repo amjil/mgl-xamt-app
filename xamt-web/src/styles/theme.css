@@ -3407,3 +3407,318 @@ mgl-candidates[variant="bar"] {
     justify-content: space-between;
   }
 }
+
+/* ==========================================================================
+   Phase 4: Multi-Server Badges & Vertical Notification Center Drawer
+   ========================================================================== */
+
+.xamt-server-btn {
+  position: relative;
+}
+
+.xamt-server-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.26rem;
+  border-radius: 999px;
+  background: var(--mn-indigo);
+  border: 2px solid var(--xamt-rail-bg);
+  color: #ffffff;
+  font-family: var(--mn-font-ui);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.xamt-rail-notify {
+  flex: 0 0 auto;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  padding-top: 0.35rem;
+}
+
+.xamt-unread-dot.is-alert {
+  background: var(--mn-indigo);
+  box-shadow: 0 2px 6px rgba(79, 70, 229, 0.32);
+}
+
+.xamt-mobile-notif-btn {
+  position: relative;
+}
+
+.xamt-mobile-notif-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 1rem;
+  height: 1rem;
+  padding: 0 0.2rem;
+  border-radius: 999px;
+  background: var(--mn-indigo);
+  color: #ffffff;
+  font-family: var(--mn-font-ui);
+  font-size: 9.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+/* Floating right-edge vertical-lr notification drawer */
+.xamt-notif-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 255;
+  width: min(26rem, 90vw);
+  height: var(--mn-vh, 100dvh);
+  border-left: 1px solid var(--mn-line-strong);
+  background: rgba(240, 245, 252, 0.97);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: -14px 0 40px rgba(15, 28, 52, 0.18);
+  display: flex;
+  flex-direction: row;
+  padding-top: var(--mn-safe-top);
+  padding-bottom: var(--mn-safe-bottom);
+  padding-right: var(--mn-safe-right);
+  box-sizing: border-box;
+  animation: xamt-sheet-in 200ms var(--xamt-ease);
+}
+
+.xamt-notif-header {
+  flex: 0 0 2.85rem;
+  width: 2.85rem;
+  height: 100%;
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 0.3rem;
+  border-right: 1px solid var(--mn-line);
+  box-sizing: border-box;
+}
+
+.xamt-notif-heading {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--mn-text);
+}
+
+.xamt-notif-header-actions {
+  margin-inline-start: auto;
+  display: flex;
+  flex-direction: row;
+  gap: 0.25rem;
+}
+
+.xamt-notif-header-actions .xamt-icon-btn {
+  writing-mode: horizontal-tb;
+}
+
+.xamt-notif-tabs {
+  flex: 0 0 2.5rem;
+  width: 2.5rem;
+  height: 100%;
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.65rem 0.25rem;
+  border-right: 1px solid var(--mn-line);
+  background: rgba(228, 237, 248, 0.45);
+  overflow-y: auto;
+  scrollbar-width: none;
+  box-sizing: border-box;
+}
+
+.xamt-notif-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.xamt-notif-tab {
+  border: 0;
+  border-radius: 0.55rem;
+  padding: 0.55rem 0.32rem;
+  background: transparent;
+  color: var(--mn-muted);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.xamt-notif-tab.is-latin {
+  text-orientation: sideways;
+  font-family: var(--mn-font-ui);
+  font-size: 12px;
+}
+
+.xamt-notif-tab:hover {
+  background: rgba(37, 99, 235, 0.08);
+  color: var(--mn-text);
+}
+
+.xamt-notif-tab.active {
+  background: #dbeafe;
+  color: var(--mn-accent-deep);
+}
+
+.xamt-notif-list {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+  display: flex;
+  flex-direction: column; /* left -> right in vertical-lr */
+  align-items: stretch;
+  gap: 0.55rem;
+  padding: 0.75rem 0.65rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  box-sizing: border-box;
+}
+
+.xamt-notif-empty {
+  color: var(--mn-muted);
+  font-size: 16px;
+  padding: 0.75rem 0.5rem;
+}
+
+.xamt-notif-card {
+  flex: 0 0 auto;
+  height: 100%;
+  max-width: 9.5rem;
+  padding: 0.65rem 0.55rem;
+  border-radius: 0.78rem;
+  background: var(--mn-surface);
+  border: 1px solid var(--mn-line);
+  border-left: 3px solid transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.4rem;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.xamt-notif-card:hover {
+  background: #f5f9ff;
+  border-color: rgba(37, 99, 235, 0.26);
+}
+
+.xamt-notif-card.is-unread {
+  background: #f4f8ff;
+  border-left-color: var(--mn-indigo);
+}
+
+.xamt-notif-meta {
+  flex: 0 0 auto;
+  width: 100%;
+  display: flex;
+  flex-direction: row; /* top -> bottom in vertical-lr */
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.xamt-notif-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mn-indigo);
+  flex-shrink: 0;
+}
+
+.xamt-notif-app {
+  text-orientation: sideways;
+  font-family: var(--mn-font-ui);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--mn-accent-deep);
+}
+
+.xamt-notif-time {
+  text-orientation: sideways;
+  font-family: var(--mn-font-ui);
+  font-size: 10.5px;
+  color: var(--mn-muted);
+}
+
+.xamt-notif-del {
+  margin-inline-start: auto;
+  writing-mode: horizontal-tb;
+  width: 1.45rem;
+  height: 1.45rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--mn-muted);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.xamt-notif-del:hover {
+  background: rgba(220, 38, 38, 0.1);
+  color: var(--mn-danger);
+}
+
+.xamt-notif-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--mn-text);
+  line-height: 1.45;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.xamt-notif-body {
+  margin: 0;
+  font-size: 14.5px;
+  color: var(--mn-muted);
+  line-height: 1.55;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.xamt-notif-title.is-latin,
+.xamt-notif-body.is-latin {
+  text-orientation: sideways;
+  font-family: var(--mn-font-ui);
+  font-size: 13px;
+}
+
+.xamt-notif-more {
+  align-self: center;
+  padding: 0.75rem 0.5rem;
+  font-size: 14.5px;
+}
+
+@media (max-width: 768px) {
+  .xamt-notif-drawer {
+    width: min(23rem, 94vw);
+  }
+}

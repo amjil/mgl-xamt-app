@@ -82,10 +82,12 @@ func NewRouter(
 		r.Post("/invites/{code}/join", s.handleJoinInvite)
 
 		// Channels & Generic Event Bindings
+		r.Get("/me/channels", s.handleListMyChannels)
 		r.Get("/servers/{server_id}/channels", s.handleListChannels)
 		r.Post("/servers/{server_id}/channels", s.handleCreateChannel)
 		r.Patch("/channels/{channel_id}", s.handleUpdateChannel)
 		r.Delete("/channels/{channel_id}", s.handleArchiveChannel)
+		r.Post("/channels/{channel_id}/notify", s.handleNotifyChannel)
 		r.Get("/channels/{channel_id}/integrations", s.handleListIntegrations)
 		r.Post("/channels/{channel_id}/integrations", s.handleBindIntegration)
 		r.Delete("/channels/{channel_id}/integrations/{integration_id}", s.handleUnbindIntegration)
@@ -252,6 +254,16 @@ func (s *Server) handleJoinInvite(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"server_id": serverID})
 }
 
+func (s *Server) handleListMyChannels(w http.ResponseWriter, r *http.Request) {
+	uid, _ := auth.UserIDFromContext(r.Context())
+	items, err := s.channelSvc.ListMyChannels(r.Context(), uid)
+	if err != nil {
+		handleErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
 func (s *Server) handleListChannels(w http.ResponseWriter, r *http.Request) {
 	uid, _ := auth.UserIDFromContext(r.Context())
 	serverID, err := uuid.Parse(chi.URLParam(r, "server_id"))
@@ -325,6 +337,25 @@ func (s *Server) handleArchiveChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleNotifyChannel(w http.ResponseWriter, r *http.Request) {
+	uid, _ := auth.UserIDFromContext(r.Context())
+	channelID, err := uuid.Parse(chi.URLParam(r, "channel_id"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid channel_id")
+		return
+	}
+	var req channel.MessageNotifyInput
+	if err := decodeJSON(w, r, &req, false); err != nil {
+		writeDecodeErr(w, err)
+		return
+	}
+	if err := s.channelSvc.NotifyMessageEvent(r.Context(), uid, channelID, req); err != nil {
+		handleErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
 }
 
 func (s *Server) handleListIntegrations(w http.ResponseWriter, r *http.Request) {

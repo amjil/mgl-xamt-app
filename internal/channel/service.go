@@ -3,6 +3,7 @@ package channel
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"xamt/internal/messagingclient"
+	"xamt/internal/notify"
 )
 
 var (
@@ -42,14 +44,34 @@ type SubjectAccessPolicy interface {
 	IsAdminOnlySubject(subject string) bool
 }
 
+type Notifier interface {
+	Dispatch(ctx context.Context, req notify.DispatchRequest) error
+}
+
+type ChannelIndexItem struct {
+	ServerID                uuid.UUID `json:"server_id"`
+	ChannelID               uuid.UUID `json:"channel_id"`
+	Name                    string    `json:"name"`
+	MessagingConversationID uuid.UUID `json:"messaging_conversation_id"`
+}
+
+type MessageNotifyInput struct {
+	Type             string      `json:"type"` // "message.reply" | "message.mention"
+	RecipientUserIDs []uuid.UUID `json:"recipient_user_ids"`
+	MessageID        string      `json:"message_id"`
+	ActorName        string      `json:"actor_name"`
+	Excerpt          string      `json:"excerpt"`
+}
+
 type Service struct {
 	db            *pgxpool.Pool
 	msgCli        messagingclient.Client
 	subjectPolicy SubjectAccessPolicy
+	notifier      Notifier
 }
 
-func NewService(db *pgxpool.Pool, msgCli messagingclient.Client, subjectPolicy SubjectAccessPolicy) *Service {
-	return &Service{db: db, msgCli: msgCli, subjectPolicy: subjectPolicy}
+func NewService(db *pgxpool.Pool, msgCli messagingclient.Client, subjectPolicy SubjectAccessPolicy, notifier Notifier) *Service {
+	return &Service{db: db, msgCli: msgCli, subjectPolicy: subjectPolicy, notifier: notifier}
 }
 
 func (s *Service) isAdminOnlySubject(subject string) bool {
@@ -325,4 +347,134 @@ func (s *Service) serverIDOfChannel(ctx context.Context, channelID uuid.UUID) (u
 		return uuid.Nil, ErrNotFound
 	}
 	return serverID, err
+}
+
+// ListMyChannels returns all active channels across all servers the user belongs to,
+// enabling cross-server unread badge aggregation before individual servers are opened.
+func (s *Service) ListMyChannels(ctx context.Context, userID uuid.UUID) ([]ChannelIndexItem, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT c.server_id, c.channel_id, c.name, c.messaging_conversation_id
+		FROM channels c
+		JOIN servers srv ON srv.server_id = c.server_id
+		JOIN server_members m ON m.server_id = c.server_id
+		WHERE m.user_id = $1
+		  AND srv.archived_at IS NULL
+		  AND c.archived_at IS NULL
+		ORDER BY c.server_id ASC, c.created_at ASC
+	`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]ChannelIndexItem, 0)
+	for rows.Next() {
+		var item ChannelIndexItem
+		if err := rows.Scan(&item.ServerID, &item.ChannelID, &item.Name, &item.MessagingConversationID); err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+// NotifyMessageEvent validates server membership for both actor and recipients,
+// strips self-notifications, and dispatches a channel-scoped notification.
+func (s *Service) NotifyMessageEvent(ctx context.Context, actorID, channelID uuid.UUID, in MessageNotifyInput) error {
+	if s.notifier == nil {
+		return nil
+	}
+	if in.Type != "message.reply" && in.Type != "message.mention" {
+		return ErrInvalidInput
+	}
+	in.MessageID = strings.TrimSpace(in.MessageID)
+	if in.MessageID == "" || len(in.RecipientUserIDs) == 0 {
+		return ErrInvalidInput
+	}
+
+	var serverID uuid.UUID
+	var channelName string
+	err := s.db.QueryRow(ctx, `
+		SELECT server_id, name
+		FROM channels
+		WHERE channel_id = $1 AND archived_at IS NULL
+	`, channelID).Scan(&serverID, &channelName)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := s.memberRole(ctx, actorID, serverID); err != nil {
+		return err
+	}
+
+	// Keep only recipients who actually belong to this server and are not the actor.
+	candidates := make([]uuid.UUID, 0, len(in.RecipientUserIDs))
+	for _, id := range in.RecipientUserIDs {
+		if id != uuid.Nil && id != actorID {
+			candidates = append(candidates, id)
+		}
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+
+	rows, err := s.db.Query(ctx, `
+		SELECT user_id
+		FROM server_members
+		WHERE server_id = $1 AND user_id = ANY($2)
+	`, serverID, candidates)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	recipients := make([]uuid.UUID, 0, len(candidates))
+	for rows.Next() {
+		var uid uuid.UUID
+		if err := rows.Scan(&uid); err != nil {
+			return err
+		}
+		recipients = append(recipients, uid)
+	}
+	if err := rows.Err(); err != nil || len(recipients) == 0 {
+		return err
+	}
+
+	actorName := strings.TrimSpace(in.ActorName)
+	if actorName == "" {
+		actorName = "Xamt"
+	}
+	title := actorName + " ᠴᠢᠮᠠᠢ ᠳᠤᠷᠠᠳᠪᠠ · #" + channelName
+	if in.Type == "message.reply" {
+		title = actorName + " ᠬᠠᠷᠢᠭᠤᠯᠪᠠ · #" + channelName
+	}
+
+	body := strings.TrimSpace(in.Excerpt)
+	if len([]rune(body)) > 160 {
+		body = string([]rune(body)[:160]) + "…"
+	}
+
+	return s.notifier.Dispatch(ctx, notify.DispatchRequest{
+		NotificationType: in.Type,
+		RecipientUserIDs: recipients,
+		ScopeKey:         "ch:" + channelID.String(),
+		ActorID:          &actorID,
+		Target: &notify.Target{
+			Type: "channel",
+			ID:   channelID.String(),
+		},
+		Title:    title,
+		Body:     body,
+		DeepLink: fmt.Sprintf("/servers/%s/channels/%s", serverID.String(), channelID.String()),
+		Metadata: map[string]any{
+			"server_id":    serverID.String(),
+			"channel_id":   channelID.String(),
+			"channel_name": channelName,
+			"message_id":   in.MessageID,
+		},
+		DedupKey: fmt.Sprintf("xamt:%s:%s", in.Type, in.MessageID),
+		Priority: "high",
+	})
 }

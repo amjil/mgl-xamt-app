@@ -19,6 +19,7 @@ import (
 	"xamt/internal/events"
 	"xamt/internal/httpapi"
 	"xamt/internal/messagingclient"
+	"xamt/internal/notify"
 	"xamt/internal/server"
 )
 
@@ -79,7 +80,16 @@ func main() {
 	)
 
 	serverSvc := server.NewService(pool, msgCli, logger)
-	channelSvc := channel.NewService(pool, msgCli, routesCfg)
+	notifyCli := notify.NewClient(
+		cfg.NotificationBaseURL,
+		cfg.NotificationServiceName,
+		cfg.NotificationServiceToken,
+	)
+	var notifier channel.Notifier
+	if notifyCli != nil {
+		notifier = notifyCli
+	}
+	channelSvc := channel.NewService(pool, msgCli, routesCfg, notifier)
 
 	var bus *busclient.Client
 	if cfg.EventBusEnabled {

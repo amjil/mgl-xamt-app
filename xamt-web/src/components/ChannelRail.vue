@@ -6,6 +6,7 @@ defineProps<{
   channels: XamtChannel[];
   activeChannelId: string;
   unreadByChannel: Record<string, number>;
+  notifyByChannel?: Record<string, number>;
 }>();
 
 const emit = defineEmits<{
@@ -75,14 +76,22 @@ const emit = defineEmits<{
             class="xamt-channel-item"
             :class="{
               active: ch.channel_id === activeChannelId,
-              unread: (unreadByChannel[ch.channel_id] ?? 0) > 0,
+              unread: ((notifyByChannel?.[ch.channel_id] ?? 0) + (unreadByChannel[ch.channel_id] ?? 0)) > 0,
             }"
             @click="emit('select', ch.channel_id)"
           >
             <span class="xamt-channel-hash">#</span>
             <span class="xamt-channel-label">{{ ch.name }}</span>
-            <span v-if="(unreadByChannel[ch.channel_id] ?? 0) > 0" class="xamt-unread-dot">
-              {{ unreadByChannel[ch.channel_id] > 9 ? '9+' : unreadByChannel[ch.channel_id] }}
+            <span
+              v-if="((notifyByChannel?.[ch.channel_id] ?? 0) + (unreadByChannel[ch.channel_id] ?? 0)) > 0"
+              class="xamt-unread-dot"
+              :class="{ 'is-alert': (notifyByChannel?.[ch.channel_id] ?? 0) > 0 }"
+            >
+              {{
+                (notifyByChannel?.[ch.channel_id] ?? 0) > 0
+                  ? (notifyByChannel![ch.channel_id] > 9 ? '9+' : notifyByChannel![ch.channel_id])
+                  : (unreadByChannel[ch.channel_id] > 9 ? '9+' : unreadByChannel[ch.channel_id])
+              }}
             </span>
           </button>
 

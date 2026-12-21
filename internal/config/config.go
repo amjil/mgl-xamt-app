@@ -43,6 +43,11 @@ type Config struct {
 
 	// Platform-level admin users allowed to view/bind admin_only event subjects
 	AdminUserIDs []uuid.UUID
+
+	// mgl-notification internal API (optional: empty URL skips notify dispatch)
+	NotificationBaseURL      string
+	NotificationServiceName  string
+	NotificationServiceToken string
 }
 
 func Load() (Config, error) {
@@ -58,30 +63,33 @@ func Load() (Config, error) {
 
 	mglIDBase := strings.TrimRight(getEnv("MGL_ID_BASE_URL", "http://127.0.0.1:4004"), "/")
 	cfg := Config{
-		Addr:                 getEnv("SERVER_ADDR", ":4002"),
-		DatabaseURL:          strings.TrimSpace(os.Getenv("DATABASE_URL")),
-		FrontendURL:          strings.TrimRight(getEnv("FRONTEND_URL", "http://127.0.0.1:5173"), "/"),
-		AllowedOrigins:       getEnvOriginList("CORS_ALLOWED_ORIGINS", []string{"http://127.0.0.1:5173", "http://localhost:5173"}),
-		SessionSecret:        strings.TrimSpace(os.Getenv("SESSION_SECRET")),
-		SecureCookie:         getEnvBool("SECURE_COOKIE", false),
-		MglIDBaseURL:         mglIDBase,
-		MglIDPublicURL:       strings.TrimRight(getEnv("MGL_ID_PUBLIC_URL", mglIDBase), "/"),
-		MglIDClientID:        strings.TrimSpace(os.Getenv("MGL_ID_CLIENT_ID")),
-		MglIDClientSecret:    strings.TrimSpace(os.Getenv("MGL_ID_CLIENT_SECRET")),
-		MglIDRedirectURI:     strings.TrimSpace(os.Getenv("MGL_ID_REDIRECT_URI")),
-		AuthCacheTTL:         getEnvDuration("AUTH_INTROSPECT_CACHE_TTL", 30*time.Second),
-		MessagingInternalURL: strings.TrimRight(getEnv("MGL_MESSAGING_INTERNAL_URL", "http://127.0.0.1:4003"), "/"),
-		MessagingServiceName: getEnv("MGL_MESSAGING_SERVICE_NAME", "xamt"),
-		MessagingToken:       strings.TrimSpace(os.Getenv("MGL_MESSAGING_SERVICE_TOKEN")),
-		SystemSenderID:       sysSender,
-		EventBusEnabled:      getEnvBool("EVENT_BUS_ENABLED", false),
-		EventBusEndpoint:     getEnv("MGL_EVENT_BUS_ENDPOINT", "nats://127.0.0.1:4222"),
-		EventBusUser:         getEnv("MGL_EVENT_BUS_USER", "xamt"),
-		EventBusPassword:     strings.TrimSpace(os.Getenv("MGL_EVENT_BUS_PASSWORD")),
-		EventBusToken:        strings.TrimSpace(os.Getenv("MGL_EVENT_BUS_TOKEN")),
-		EventBusTLSCA:        strings.TrimSpace(os.Getenv("MGL_EVENT_BUS_TLS_CA")),
-		EventRoutesConfig:    strings.TrimSpace(os.Getenv("EVENT_ROUTES_CONFIG")),
-		AdminUserIDs:         adminUserIDs,
+		Addr:                     getEnv("SERVER_ADDR", ":4002"),
+		DatabaseURL:              strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		FrontendURL:              strings.TrimRight(getEnv("FRONTEND_URL", "http://127.0.0.1:5173"), "/"),
+		AllowedOrigins:           getEnvOriginList("CORS_ALLOWED_ORIGINS", []string{"http://127.0.0.1:5173", "http://localhost:5173"}),
+		SessionSecret:            strings.TrimSpace(os.Getenv("SESSION_SECRET")),
+		SecureCookie:             getEnvBool("SECURE_COOKIE", false),
+		MglIDBaseURL:             mglIDBase,
+		MglIDPublicURL:           strings.TrimRight(getEnv("MGL_ID_PUBLIC_URL", mglIDBase), "/"),
+		MglIDClientID:            strings.TrimSpace(os.Getenv("MGL_ID_CLIENT_ID")),
+		MglIDClientSecret:        strings.TrimSpace(os.Getenv("MGL_ID_CLIENT_SECRET")),
+		MglIDRedirectURI:         strings.TrimSpace(os.Getenv("MGL_ID_REDIRECT_URI")),
+		AuthCacheTTL:             getEnvDuration("AUTH_INTROSPECT_CACHE_TTL", 30*time.Second),
+		MessagingInternalURL:     strings.TrimRight(getEnv("MGL_MESSAGING_INTERNAL_URL", "http://127.0.0.1:4003"), "/"),
+		MessagingServiceName:     getEnv("MGL_MESSAGING_SERVICE_NAME", "xamt"),
+		MessagingToken:           strings.TrimSpace(os.Getenv("MGL_MESSAGING_SERVICE_TOKEN")),
+		SystemSenderID:           sysSender,
+		EventBusEnabled:          getEnvBool("EVENT_BUS_ENABLED", false),
+		EventBusEndpoint:         getEnv("MGL_EVENT_BUS_ENDPOINT", "nats://127.0.0.1:4222"),
+		EventBusUser:             getEnv("MGL_EVENT_BUS_USER", "xamt"),
+		EventBusPassword:         strings.TrimSpace(os.Getenv("MGL_EVENT_BUS_PASSWORD")),
+		EventBusToken:            strings.TrimSpace(os.Getenv("MGL_EVENT_BUS_TOKEN")),
+		EventBusTLSCA:            strings.TrimSpace(os.Getenv("MGL_EVENT_BUS_TLS_CA")),
+		EventRoutesConfig:        strings.TrimSpace(os.Getenv("EVENT_ROUTES_CONFIG")),
+		AdminUserIDs:             adminUserIDs,
+		NotificationBaseURL:      strings.TrimRight(strings.TrimSpace(os.Getenv("NOTIFICATION_BASE_URL")), "/"),
+		NotificationServiceName:  getEnv("NOTIFICATION_SERVICE_NAME", "xamt"),
+		NotificationServiceToken: strings.TrimSpace(os.Getenv("NOTIFICATION_SERVICE_TOKEN")),
 	}
 
 	if cfg.DatabaseURL == "" {

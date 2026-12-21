@@ -2,6 +2,7 @@ import { computed, reactive, ref, watch } from 'vue';
 import { useMessaging, type Attachment, type UIMessage } from '@mgl-messaging';
 import {
   XamtApiClient,
+  type ChannelIndexItem,
   type ReactionsMap,
   type ReplyRef,
   type ServerMember,
@@ -50,6 +51,7 @@ export function useXamtWorkspace(
 
   const servers = ref<XamtServer[]>([]);
   const activeServerId = ref('');
+  const allChannels = ref<ChannelIndexItem[]>([]);
   const channelsByServer = reactive<Record<string, XamtChannel[]>>({});
   const membersByServer = reactive<Record<string, ServerMember[]>>({});
   const activeChannelId = ref('');
@@ -203,9 +205,90 @@ export function useXamtWorkspace(
     { immediate: true },
   );
 
+  async function refreshChannelIndex(): Promise<void> {
+    try {
+      allChannels.value = await api.listMyChannels();
+    } catch {
+      // Fallback to currently loaded channels
+    }
+  }
+
+  async function jumpToChannel(serverId: string, channelId: string): Promise<void> {
+    if (!channelId) return;
+    const targetServerId =
+      serverId || allChannels.value.find((c) => c.channel_id === channelId)?.server_id || '';
+    if (targetServerId && targetServerId !== activeServerId.value) {
+      await selectServer(targetServerId);
+    }
+    await selectChannel(channelId);
+  }
+
+  function dispatchMessageNotifications(params: {
+    channelId: string;
+    messageId: string;
+    text: string;
+    actorName: string;
+    replyTo?: ReplyRef | null;
+  }): void {
+    const members = activeMembers.value;
+    const replyRecipients = new Set<string>();
+    const mentionRecipients = new Set<string>();
+
+    if (params.replyTo) {
+      const refAny = params.replyTo as unknown as Record<string, string | undefined>;
+      const directId = refAny.sender_id || refAny.author_id;
+      if (directId && directId !== currentUser.user_id) {
+        replyRecipients.add(directId);
+      } else if (params.replyTo.author_name) {
+        const matched = members.find(
+          (m) =>
+            m.user_id !== currentUser.user_id &&
+            (m.display_name === params.replyTo?.author_name || m.username === params.replyTo?.author_name),
+        );
+        if (matched) replyRecipients.add(matched.user_id);
+      }
+    }
+
+    // Parse @username mentions against active server members
+    const mentionRegex = /@([\p{L}\p{N}_.-]{2,32})/gu;
+    let match: RegExpExecArray | null;
+    while ((match = mentionRegex.exec(params.text)) !== null) {
+      const token = match[1].toLowerCase();
+      const matched = members.find(
+        (m) =>
+          m.user_id !== currentUser.user_id &&
+          (m.username.toLowerCase() === token || (m.display_name || '').toLowerCase() === token),
+      );
+      if (matched && !replyRecipients.has(matched.user_id)) {
+        mentionRecipients.add(matched.user_id);
+      }
+    }
+
+    if (replyRecipients.size > 0) {
+      void api.notifyChannel(params.channelId, {
+        type: 'message.reply',
+        recipient_user_ids: Array.from(replyRecipients),
+        message_id: params.messageId,
+        actor_name: params.actorName,
+        excerpt: params.text,
+      }).catch(() => {});
+    }
+
+    if (mentionRecipients.size > 0) {
+      void api.notifyChannel(params.channelId, {
+        type: 'message.mention',
+        recipient_user_ids: Array.from(mentionRecipients),
+        message_id: params.messageId,
+        actor_name: params.actorName,
+        excerpt: params.text,
+      }).catch(() => {});
+    }
+  }
+
   async function boot(): Promise<void> {
     await messaging.start();
     await loadServers();
+    await refreshChannelIndex();
   }
 
   async function loadServers(): Promise<void> {
@@ -258,6 +341,7 @@ export function useXamtWorkspace(
     const srv = await api.createServer(name, description);
     servers.value.push(srv);
     await selectServer(srv.server_id);
+    await refreshChannelIndex();
   }
 
   async function updateServer(serverId: string, name: string, description = ''): Promise<void> {
@@ -271,11 +355,13 @@ export function useXamtWorkspace(
   async function archiveServer(serverId: string): Promise<void> {
     await api.archiveServer(serverId);
     removeLocalServer(serverId);
+    await refreshChannelIndex();
   }
 
   async function leaveServer(serverId: string): Promise<void> {
     await api.removeMember(serverId, currentUser.user_id);
     removeLocalServer(serverId);
+    await refreshChannelIndex();
   }
 
   function removeLocalServer(serverId: string): void {
@@ -296,6 +382,7 @@ export function useXamtWorkspace(
     const { server_id } = await api.joinByInvite(code);
     await loadServers();
     await selectServer(server_id);
+    await refreshChannelIndex();
   }
 
   async function updateMemberRole(userId: string, role: 'admin' | 'member'): Promise<void> {
@@ -319,6 +406,7 @@ export function useXamtWorkspace(
     const list = channelsByServer[activeServerId.value] ?? [];
     channelsByServer[activeServerId.value] = [...list, ch];
     await selectChannel(ch.channel_id);
+    await refreshChannelIndex();
   }
 
   async function updateChannel(channelId: string, name: string, topic = ''): Promise<void> {
@@ -341,6 +429,7 @@ export function useXamtWorkspace(
         activeChannelId.value = '';
       }
     }
+    await refreshChannelIndex();
   }
 
   async function sendChannelMessage(
@@ -369,7 +458,14 @@ export function useXamtWorkspace(
     }
 
     const msgType = attachments.length > 0 && !trimmed ? attachments[0].attachment_type : 'text';
-    await messaging.sendOptimistic(convId, msgType, content, { attachments });
+    const messageId = await messaging.sendOptimistic(convId, msgType, content, { attachments });
+    dispatchMessageNotifications({
+      channelId: activeChannelId.value,
+      messageId,
+      text: trimmed,
+      actorName: currentUser.display_name || currentUser.username,
+      replyTo: opts?.replyTo,
+    });
   }
 
   async function loadOlder(): Promise<boolean> {
@@ -403,6 +499,7 @@ export function useXamtWorkspace(
     servers,
     activeServerId,
     activeServer,
+    allChannels,
     activeChannels,
     activeMembers,
     activeChannelId,
@@ -413,6 +510,9 @@ export function useXamtWorkspace(
     reactionsByMsg,
     toggleReaction,
     boot,
+    refreshChannelIndex,
+    jumpToChannel,
+    dispatchMessageNotifications,
     selectServer,
     selectChannel,
     createServer,
