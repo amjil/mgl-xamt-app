@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useXamtWorkspace } from '../composables/useXamtWorkspace';
 import { useNotifications } from '../composables/useNotifications';
+import { useMessageSearch } from '../composables/useMessageSearch';
 import type {
   AvailableEventSubject,
   ChannelIntegration,
@@ -11,6 +12,7 @@ import type {
   XamtChannel,
 } from '../api/xamt';
 import type { NotificationItem } from '../api/notifications';
+import type { MessageSearchHit } from '@mgl-messaging';
 import { copyText } from '../utils/clipboard';
 import ServerRail from './ServerRail.vue';
 import ChannelRail from './ChannelRail.vue';
@@ -18,6 +20,7 @@ import MessageTimeline from './MessageTimeline.vue';
 import MessageComposer from './MessageComposer.vue';
 import MemberPanel from './MemberPanel.vue';
 import NotificationDrawer from './NotificationDrawer.vue';
+import SearchDrawer from './SearchDrawer.vue';
 import VerticalTextInput from './VerticalTextInput.vue';
 
 const props = defineProps<{
@@ -142,6 +145,77 @@ const notif = useNotifications({
   },
 });
 
+const highlightedMessageId = ref('');
+let highlightTimer: ReturnType<typeof setTimeout> | null = null;
+
+const search = useMessageSearch({
+  searchMessages: ws.searchMessages,
+  activeServerId: ws.activeServerId,
+  activeConversationId: ws.activeConversationId,
+  allChannels: ws.allChannels,
+});
+
+function resolveAuthorName(userId: string): string {
+  const member = ws.activeMembers.value.find((m) => m.user_id === userId);
+  if (member) return member.display_name || member.username || userId.slice(0, 8);
+  if (userId === props.user.user_id) {
+    return props.user.display_name || props.user.username || 'Me';
+  }
+  return userId.slice(0, 8);
+}
+
+function pulseHighlightMessage(messageId: string): void {
+  if (highlightTimer) clearTimeout(highlightTimer);
+  // Reset first so clicking the same hit twice replays the CSS keyframe
+  highlightedMessageId.value = '';
+  requestAnimationFrame(() => {
+    highlightedMessageId.value = messageId;
+    const selector = `[data-message-id="${CSS.escape(messageId)}"]`;
+    const el = document.querySelector<HTMLElement>(selector);
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+    highlightTimer = setTimeout(() => {
+      highlightedMessageId.value = '';
+      highlightTimer = null;
+    }, 1800);
+  });
+}
+
+async function handleSelectSearchHit(hit: MessageSearchHit): Promise<void> {
+  composerRef.value?.hideKeyboard();
+  const target = search.channelByConvId.value[hit.conversation_id];
+  const serverId = target?.server_id ?? ws.activeServerId.value;
+  const channelId = target?.channel_id ?? ws.activeChannelId.value;
+  if (!channelId) return;
+
+  search.closeDrawer();
+  try {
+    await ws.jumpToChannelMessage(serverId, channelId, hit.message_id);
+    await nextTick();
+    pulseHighlightMessage(hit.message_id);
+  } catch (err) {
+    showError(err);
+  }
+}
+
+function handleReturnToLatest(): void {
+  ws.exitActiveJumpMode();
+  nextTick(() => {
+    // Scroll timeline to the newest (rightmost) edge
+    const scroller = document.querySelector<HTMLElement>('.xamt-timeline');
+    if (scroller) {
+      scroller.scrollTo({ left: scroller.scrollWidth, behavior: 'smooth' });
+    }
+  });
+}
+
+function openSearchDrawer(scope: 'channel' | 'server' = 'channel'): void {
+  composerRef.value?.hideKeyboard();
+  notif.drawerOpen.value = false;
+  showMembers.value = false;
+  drawerOpen.value = false;
+  search.openDrawer(scope);
+}
+
 async function handleOpenNotification(item: NotificationItem): Promise<void> {
   await notif.markItemRead(item);
   notif.drawerOpen.value = false;
@@ -180,12 +254,27 @@ function onGlobalKeydown(e: KeyboardEvent): void {
     }
     return;
   }
+
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    if (search.drawerOpen.value) {
+      search.closeDrawer();
+    } else {
+      composerRef.value?.hideKeyboard();
+      notif.drawerOpen.value = false;
+      showMembers.value = false;
+      search.openDrawer();
+    }
+    return;
+  }
+
   if (e.key !== 'Escape') return;
   if (confirmDialog.value) {
     if (!confirmBusy.value) confirmDialog.value = null;
     return;
   }
   if (modalMode.value) modalMode.value = '';
+  else if (search.drawerOpen.value) search.closeDrawer();
   else if (notif.drawerOpen.value) notif.drawerOpen.value = false;
   else if (showMembers.value) showMembers.value = false;
   else if (drawerOpen.value) drawerOpen.value = false;
@@ -215,6 +304,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onGlobalKeydown);
   window.clearTimeout(toastTimer);
+  if (highlightTimer) clearTimeout(highlightTimer);
 });
 
 function openDrawer(): void {
@@ -580,6 +670,20 @@ function isMongolianModal(mode: ModalKind): boolean {
 
       <button
         type="button"
+        class="xamt-icon-btn"
+        :class="{ active: search.drawerOpen.value }"
+        aria-label="Search messages"
+        title="ᠬᠠᠢᠯᠲᠠ"
+        @click="openSearchDrawer('channel')"
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="7" />
+          <line x1="20" y1="20" x2="16.65" y2="16.65" />
+        </svg>
+      </button>
+
+      <button
+        type="button"
         class="xamt-icon-btn xamt-mobile-notif-btn"
         aria-label="Notifications"
         title="ᠮᠡᠳᠡᠭᠳᠡᠯ"
@@ -662,6 +766,20 @@ function isMongolianModal(mode: ModalKind): boolean {
 
         <div class="xamt-channel-bar__actions">
           <button
+            type="button"
+            class="xamt-icon-btn"
+            :class="{ active: search.drawerOpen.value }"
+            aria-label="Search messages"
+            title="ᠬᠠᠢᠯᠲᠠ (Cmd/Ctrl+K)"
+            @click="openSearchDrawer('channel')"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="7" />
+              <line x1="20" y1="20" x2="16.65" y2="16.65" />
+            </svg>
+          </button>
+
+          <button
             v-if="ws.activeChannel.value && ws.activeServer.value && (ws.activeServer.value.my_role === 'owner' || ws.activeServer.value.my_role === 'admin')"
             type="button"
             class="xamt-icon-btn"
@@ -707,11 +825,15 @@ function isMongolianModal(mode: ModalKind): boolean {
       <div class="xamt-main">
         <MessageTimeline
           :channel="ws.activeChannel.value"
-          :messages="ws.activeMessages.value"
+          :messages="ws.displayedMessages.value"
           :reactions-by-msg="ws.reactionsByMsg"
           :users-by-id="ws.usersById"
           :current-user-id="user.user_id"
-          :load-older="ws.loadOlder"
+          :highlighted-message-id="highlightedMessageId"
+          :jump-active="Boolean(ws.activeJumpView.value)"
+          :jump-has-newer="Boolean(ws.activeJumpView.value?.hasNewer)"
+          :load-older="ws.loadActiveOlderMessages"
+          :load-newer="ws.loadActiveNewerMessages"
           :resolve-attachment-u-r-l="ws.resolveAttachmentURL"
           @create-server="openModal('createServer')"
           @join-server="openModal('joinServer')"
@@ -721,6 +843,7 @@ function isMongolianModal(mode: ModalKind): boolean {
           @retry="ws.messaging.retryMessage"
           @recall="handleRecall"
           @open-lightbox="lightbox = $event"
+          @return-to-latest="handleReturnToLatest"
         />
 
         <MessageComposer
@@ -764,6 +887,29 @@ function isMongolianModal(mode: ModalKind): boolean {
         @delete-item="notif.deleteItem"
         @mark-all-read="notif.markAllRead"
         @load-more="notif.loadInbox(false)"
+      />
+    </template>
+
+    <template v-if="search.drawerOpen.value">
+      <div class="xamt-member-backdrop" @click="search.closeDrawer()" />
+      <SearchDrawer
+        v-model:query="search.query.value"
+        :scope="search.scope.value"
+        :hits="search.hits.value"
+        :matched-tokens="search.matchedTokens.value"
+        :loading="search.loading.value"
+        :loading-more="search.loadingMore.value"
+        :has-more="Boolean(search.nextCursor.value)"
+        :has-searched="search.hasSearched.value"
+        :error="search.error.value"
+        :resolve-channel-name="search.channelNameFor"
+        :resolve-author-name="resolveAuthorName"
+        @close="search.closeDrawer()"
+        @set-scope="search.setScope"
+        @search-now="search.searchNow"
+        @clear="search.clearQuery"
+        @load-more="search.loadMore"
+        @select-hit="handleSelectSearchHit"
       />
     </template>
   </Teleport>

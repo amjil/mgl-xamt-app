@@ -217,6 +217,7 @@ async function downloadFile(attId?: string): Promise<void> {
 <template>
   <article
     :data-msg-id="message.message_id"
+    :data-message-id="message.message_id"
     class="xamt-msg-item"
     :class="{
       'is-mine': isMine && !isNotice,

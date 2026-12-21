@@ -74,10 +74,29 @@ export function useXamtWorkspace(
   const activeChannel = computed(
     () => activeChannels.value.find((c) => c.channel_id === activeChannelId.value) ?? null,
   );
+  const activeConversationId = computed(
+    () => activeChannel.value?.messaging_conversation_id ?? '',
+  );
   const activeMessages = computed<UIMessage[]>(() => {
-    const convId = activeChannel.value?.messaging_conversation_id;
+    const convId = activeConversationId.value;
     if (!convId) return [];
     return messaging.messagesByConv[convId] ?? [];
+  });
+  const activeJumpView = computed(() => {
+    const convId = activeConversationId.value;
+    return convId ? messaging.jumpViewByConv[convId] : undefined;
+  });
+
+  /**
+   * Unified message list for the timeline: displays the contiguous jump context
+   * when inspecting an old search hit, otherwise renders the live conversation.
+   */
+  const displayedMessages = computed<UIMessage[]>(() => {
+    if (activeJumpView.value) {
+      return activeJumpView.value.items;
+    }
+    const convId = activeConversationId.value;
+    return convId ? (messaging.messagesByConv[convId] ?? []) : [];
   });
 
   // Unread count per channel based on loaded conversation messages vs persisted last-read message ID.
@@ -191,11 +210,21 @@ export function useXamtWorkspace(
   watch(
     activeMessages,
     (list) => {
+      const ch = activeChannel.value;
+      if (ch && list.length > 0) {
+        markConversationRead(ch.messaging_conversation_id);
+      }
+    },
+    { immediate: true },
+  );
+
+  watch(
+    displayedMessages,
+    (list) => {
       const ids = list.map((m) => m.sender_id).filter(Boolean);
       void ensureUsersLoaded(ids);
       const ch = activeChannel.value;
       if (ch && list.length > 0) {
-        markConversationRead(ch.messaging_conversation_id);
         const sentIds = list
           .filter((m) => m.delivery_status === 'sent' && !m.deleted_at)
           .map((m) => m.message_id);
@@ -221,6 +250,53 @@ export function useXamtWorkspace(
       await selectServer(targetServerId);
     }
     await selectChannel(channelId);
+  }
+
+  async function jumpToChannelMessage(
+    serverId: string,
+    channelId: string,
+    messageId: string,
+  ): Promise<{ enteredJumpMode: boolean }> {
+    await jumpToChannel(serverId, channelId);
+    const convId = activeConversationId.value;
+    if (!convId) return { enteredJumpMode: false };
+
+    // If the message is already present in the live timeline, exit any stale jump view and scroll directly
+    const liveList = messaging.messagesByConv[convId] ?? [];
+    if (liveList.some((m) => m.message_id === messageId)) {
+      messaging.exitJumpMode(convId);
+      return { enteredJumpMode: false };
+    }
+
+    await messaging.jumpToMessage(convId, messageId, 40);
+    return { enteredJumpMode: true };
+  }
+
+  async function loadActiveOlderMessages(): Promise<boolean> {
+    const convId = activeConversationId.value;
+    if (!convId) return false;
+    if (messaging.jumpViewByConv[convId]) {
+      return messaging.loadJumpOlder(convId, 40);
+    }
+    return messaging.loadOlderMessages(convId, 50);
+  }
+
+  async function loadActiveNewerMessages(): Promise<boolean> {
+    const convId = activeConversationId.value;
+    if (!convId || !messaging.jumpViewByConv[convId]) return false;
+    const hasMoreNewer = await messaging.loadJumpNewer(convId, 40);
+    // Once caught up to the latest message, seamlessly return to live mode
+    if (!hasMoreNewer) {
+      messaging.exitJumpMode(convId);
+    }
+    return hasMoreNewer;
+  }
+
+  function exitActiveJumpMode(): void {
+    const convId = activeConversationId.value;
+    if (!convId) return;
+    messaging.exitJumpMode(convId);
+    void messaging.openConversation(convId);
   }
 
   function dispatchMessageNotifications(params: {
@@ -466,12 +542,13 @@ export function useXamtWorkspace(
       actorName: currentUser.display_name || currentUser.username,
       replyTo: opts?.replyTo,
     });
+    if (messaging.jumpViewByConv[convId]) {
+      exitActiveJumpMode();
+    }
   }
 
   async function loadOlder(): Promise<boolean> {
-    const convId = activeChannel.value?.messaging_conversation_id;
-    if (!convId) return false;
-    return messaging.loadOlderMessages(convId);
+    return loadActiveOlderMessages();
   }
 
   async function resolveAttachmentURL(
@@ -504,7 +581,11 @@ export function useXamtWorkspace(
     activeMembers,
     activeChannelId,
     activeChannel,
+    activeConversationId,
     activeMessages,
+    activeJumpView,
+    displayedMessages,
+    searchMessages: messaging.client.searchMessages.bind(messaging.client),
     unreadByChannel,
     usersById,
     reactionsByMsg,
@@ -512,6 +593,10 @@ export function useXamtWorkspace(
     boot,
     refreshChannelIndex,
     jumpToChannel,
+    jumpToChannelMessage,
+    loadActiveOlderMessages,
+    loadActiveNewerMessages,
+    exitActiveJumpMode,
     dispatchMessageNotifications,
     selectServer,
     selectChannel,
