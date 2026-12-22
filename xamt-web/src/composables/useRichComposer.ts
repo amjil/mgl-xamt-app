@@ -5,11 +5,52 @@ import { MglIME, createCustomAdapter, measureCaretRect } from 'mgl-web-ime';
 const STORAGE_KEY = 'xamt_use_builtin_ime';
 const MARKER_SELECTOR = '.list-marker, .callout-icon, .toggle-arrow, input[type="checkbox"]';
 const ZWSP = '\u200b';
+const EMOJI_SEGMENT_RE =
+  /([#*0-9]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|\p{Extended_Pictographic}(?:\uFE0F|\uFE0E|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E|\p{Emoji_Modifier})?)*)/gu;
+const EMOJI_TEST_RE =
+  /[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}|\p{Regional_Indicator}{2}/u;
 
 export interface ComposerPayload {
   text: string;
   html?: string;
   isRich: boolean;
+}
+
+function createEmojiSpan(emoji: string): HTMLSpanElement {
+  const span = document.createElement('span');
+  span.className = 'mn-emoji';
+  span.setAttribute('contenteditable', 'false');
+  span.textContent = emoji;
+  return span;
+}
+
+function findEmojiSpan(node: Node | null): HTMLElement | null {
+  if (!node) return null;
+  const el = node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement;
+  return el?.closest('.mn-emoji') as HTMLElement | null;
+}
+
+function buildTextAndEmojiFragment(text: string): { frag: DocumentFragment; lastNode: Node | null } {
+  const frag = document.createDocumentFragment();
+  let lastNode: Node | null = null;
+  let lastIndex = 0;
+
+  EMOJI_SEGMENT_RE.lastIndex = 0;
+  for (let match = EMOJI_SEGMENT_RE.exec(text); match; match = EMOJI_SEGMENT_RE.exec(text)) {
+    if (match.index > lastIndex) {
+      lastNode = document.createTextNode(text.slice(lastIndex, match.index));
+      frag.appendChild(lastNode);
+    }
+    lastNode = createEmojiSpan(match[0]);
+    frag.appendChild(lastNode);
+    lastIndex = match.index + match[0].length;
+  }
+
+  if (lastIndex < text.length) {
+    lastNode = document.createTextNode(text.slice(lastIndex));
+    frag.appendChild(lastNode);
+  }
+  return { frag, lastNode };
 }
 
 interface MglImeInstance {
@@ -152,8 +193,22 @@ function createBlockScopedAdapter(editorContent: HTMLElement, editorApi: Mongoli
     }
 
     const range = document.createRange();
-    range.setStart(startNode, Math.min(startOff, startNode.data.length));
-    range.setEnd(endNode, Math.min(endOff, endNode.data.length));
+    const startEmoji = findEmojiSpan(startNode);
+    if (startEmoji && editable.contains(startEmoji)) {
+      if (startOff === 0) range.setStartBefore(startEmoji);
+      else range.setStartAfter(startEmoji);
+    } else {
+      range.setStart(startNode, Math.min(startOff, startNode.data.length));
+    }
+
+    const endEmoji = findEmojiSpan(endNode);
+    if (endEmoji && editable.contains(endEmoji)) {
+      if (endOff === 0) range.setEndBefore(endEmoji);
+      else range.setEndAfter(endEmoji);
+    } else {
+      range.setEnd(endNode, Math.min(endOff, endNode.data.length));
+    }
+
     sel.removeAllRanges();
     sel.addRange(range);
   };
@@ -189,15 +244,27 @@ function createBlockScopedAdapter(editorContent: HTMLElement, editorApi: Mongoli
       range.deleteContents();
     }
 
+    const insideEmoji = findEmojiSpan(range.startContainer);
+    if (insideEmoji && editable.contains(insideEmoji)) {
+      range.setStartAfter(insideEmoji);
+      range.collapse(true);
+    }
+
     if (text) {
-      // Remove placeholder <br> in empty blocks before inserting text.
       if (editable.childNodes.length === 1 && editable.firstChild?.nodeName === 'BR') {
         editable.firstChild.remove();
         range.setStart(editable, 0);
         range.collapse(true);
       }
 
-      if (range.startContainer.nodeType === Node.TEXT_NODE && !isInsideMarker(range.startContainer)) {
+      if (EMOJI_TEST_RE.test(text)) {
+        const { frag, lastNode } = buildTextAndEmojiFragment(text);
+        range.insertNode(frag);
+        if (lastNode) {
+          range.setStartAfter(lastNode);
+          range.collapse(true);
+        }
+      } else if (range.startContainer.nodeType === Node.TEXT_NODE && !isInsideMarker(range.startContainer)) {
         const textNode = range.startContainer as Text;
         const off = range.startOffset;
         textNode.insertData(off, text);
@@ -265,6 +332,18 @@ function createBlockScopedAdapter(editorContent: HTMLElement, editorApi: Mongoli
         return;
       }
 
+      let prevEmoji: HTMLElement | null = null;
+      if (range.startContainer === editable && range.startOffset > 0) {
+        prevEmoji = findEmojiSpan(editable.childNodes[range.startOffset - 1]);
+      } else if (range.startContainer.nodeType === Node.TEXT_NODE && range.startOffset === 0) {
+        prevEmoji = findEmojiSpan(range.startContainer.previousSibling);
+      }
+      if (prevEmoji && editable.contains(prevEmoji)) {
+        prevEmoji.remove();
+        emitInput(editable);
+        return;
+      }
+
       const start = offsetInEditable(editable, range.startContainer, range.startOffset);
       if (start <= 0) {
         editorApi.deleteAtBoundary();
@@ -289,6 +368,21 @@ function createBlockScopedAdapter(editorContent: HTMLElement, editorApi: Mongoli
 
       if (!range.collapsed) {
         range.deleteContents();
+        emitInput(editable);
+        return;
+      }
+
+      let nextEmoji: HTMLElement | null = null;
+      if (range.startContainer === editable && range.startOffset < editable.childNodes.length) {
+        nextEmoji = findEmojiSpan(editable.childNodes[range.startOffset]);
+      } else if (
+        range.startContainer.nodeType === Node.TEXT_NODE &&
+        range.startOffset === (range.startContainer as Text).data.length
+      ) {
+        nextEmoji = findEmojiSpan(range.startContainer.nextSibling);
+      }
+      if (nextEmoji && editable.contains(nextEmoji)) {
+        nextEmoji.remove();
         emitInput(editable);
         return;
       }
@@ -378,6 +472,7 @@ export function useRichComposer(
   let pendingDisabled = Boolean(opts.initialDisabled);
   let editorApi: MongolianEditorAPI | null = null;
   let editorContentEl: HTMLElement | null = null;
+  let adapter: ReturnType<typeof createCustomAdapter> | null = null;
   let ime: MglImeInstance | null = null;
   let overlayObserver: ResizeObserver | null = null;
   let blockAttrObserver: MutationObserver | null = null;
@@ -574,7 +669,7 @@ export function useRichComposer(
   }
 
   function onEditorFocusIn(): void {
-    if (isMobileProfile.value && useBuiltinIme.value && !pendingDisabled) {
+    if (isMobileProfile.value && useBuiltinIme.value && !pendingDisabled && !keyboardVisible.value) {
       syncMobileInputMode();
       showKeyboard();
     }
@@ -590,6 +685,60 @@ export function useRichComposer(
   function syncHasContent(): void {
     const raw = (editorContentEl?.textContent ?? '').replace(/[\s\u200B-\u200D\uFEFF]/g, '');
     hasContent.value = raw.length > 0;
+  }
+
+  function wrapRawEmojisInActiveBlocks(): void {
+    if (!editorContentEl || ime?.getState().composing) return;
+    const editables = editorContentEl.querySelectorAll<HTMLElement>('.block-content[contenteditable="true"]');
+    const sel = window.getSelection();
+
+    for (const editable of editables) {
+      const toWrap: Text[] = [];
+      const walker = document.createTreeWalker(editable, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const textNode = n as Text;
+        if (isInsideMarker(textNode) || findEmojiSpan(textNode)) continue;
+        if (EMOJI_TEST_RE.test(textNode.data)) toWrap.push(textNode);
+      }
+
+      const emptySpans = Array.from(editable.querySelectorAll<HTMLElement>('.mn-emoji')).filter(
+        (el) => !(el.textContent ?? '').trim(),
+      );
+      if (toWrap.length === 0 && emptySpans.length === 0) continue;
+
+      // Record caret relative to editable only when selection is inside this block
+      let restoreStart = -1;
+      let restoreEnd = -1;
+      if (sel && sel.rangeCount > 0) {
+        const curRange = sel.getRangeAt(0);
+        if (editable.contains(curRange.commonAncestorContainer)) {
+          const preStart = document.createRange();
+          preStart.setStart(editable, 0);
+          preStart.setEnd(curRange.startContainer, curRange.startOffset);
+          const preEnd = document.createRange();
+          preEnd.setStart(editable, 0);
+          preEnd.setEnd(curRange.endContainer, curRange.endOffset);
+          restoreStart = (preStart.cloneContents().textContent ?? '').replaceAll(ZWSP, '').length;
+          restoreEnd = (preEnd.cloneContents().textContent ?? '').replaceAll(ZWSP, '').length;
+        }
+      }
+
+      for (const el of emptySpans) el.remove();
+      for (const textNode of toWrap) {
+        const { frag } = buildTextAndEmojiFragment(textNode.data);
+        textNode.parentNode?.replaceChild(frag, textNode);
+      }
+
+      if (restoreStart >= 0) {
+        const adapterSel = adapter as { setSelection?: (s: { start: number; end: number }) => void };
+        adapterSel.setSelection?.({ start: restoreStart, end: restoreEnd });
+      }
+    }
+  }
+
+  function onEditorInput(): void {
+    wrapRawEmojisInActiveBlocks();
+    syncHasContent();
   }
 
   const onKbShow = () => {
@@ -657,13 +806,13 @@ export function useRichComposer(
     editorContentEl.addEventListener('keydown', onEditorKeydown, true);
     editorContentEl.addEventListener('focusin', onEditorFocusIn);
     editorContentEl.addEventListener('pointerdown', onEditorPointerDown);
-    editorContentEl.addEventListener('input', syncHasContent);
+    editorContentEl.addEventListener('input', onEditorInput);
     editorContentEl.addEventListener('paste', onEditorPaste, true);
     window.addEventListener('keydown', onGlobalKeydown, true);
     window.addEventListener('keydown', onDesktopShiftKeydown, true);
     window.addEventListener('keyup', onDesktopShiftKeyup, true);
 
-    const adapter = createBlockScopedAdapter(editorContentEl, editorApi);
+    adapter = createBlockScopedAdapter(editorContentEl, editorApi);
     ime = new MglIME({
       target: editorContentEl,
       adapter,
@@ -728,7 +877,7 @@ export function useRichComposer(
     editorContentEl?.removeEventListener('keydown', onEditorKeydown, true);
     editorContentEl?.removeEventListener('focusin', onEditorFocusIn);
     editorContentEl?.removeEventListener('pointerdown', onEditorPointerDown);
-    editorContentEl?.removeEventListener('input', syncHasContent);
+    editorContentEl?.removeEventListener('input', onEditorInput);
     editorContentEl?.removeEventListener('paste', onEditorPaste, true);
     window.removeEventListener('keydown', onGlobalKeydown, true);
     window.removeEventListener('keydown', onDesktopShiftKeydown, true);
@@ -740,6 +889,7 @@ export function useRichComposer(
     ime?.destroy();
     editorApi?.destroy();
     ime = null;
+    adapter = null;
     editorApi = null;
 
     const root = document.documentElement;
@@ -762,7 +912,26 @@ export function useRichComposer(
     },
     toggleBuiltinIme,
     toggleMode: () => ime?.setMode(mode.value === 'mongol' ? 'latin' : 'mongol'),
-    toggleEmojiPicker: (anchor?: Element) => ime?.toggleEmojiPicker(anchor),
+    toggleEmojiPicker: (anchor?: Element) => {
+      if (pendingDisabled || !ime) return;
+      if (isMobileProfile.value) {
+        if (!useBuiltinIme.value) {
+          useBuiltinIme.value = true;
+          localStorage.setItem(STORAGE_KEY, 'true');
+          applyPreference();
+          const active = document.activeElement as HTMLElement | null;
+          if (active && editorContentEl?.contains(active)) {
+            active.blur();
+          }
+        }
+        syncMobileInputMode();
+        ime.toggleEmojiPicker(anchor);
+        keyboardVisible.value = Boolean(ime.keyboardEl?.visible);
+        scheduleSyncOffset();
+        return;
+      }
+      ime.toggleEmojiPicker(anchor);
+    },
     hideKeyboard,
     toggleKeyboard,
   };

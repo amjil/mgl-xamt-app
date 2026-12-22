@@ -17,6 +17,9 @@ export function renderSafeRichHtml(rawHtml: string): string {
 
   const cleanNode = (node: Node): void => {
     if (node.nodeType === Node.TEXT_NODE) {
+      if (node.parentElement?.classList.contains('mn-emoji')) {
+        return;
+      }
       const text = node.textContent ?? '';
       const wrapped = wrapEmoji(text);
       if (wrapped !== text && wrapped.includes('mn-emoji')) {

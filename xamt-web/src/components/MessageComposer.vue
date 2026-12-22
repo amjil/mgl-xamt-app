@@ -223,11 +223,12 @@ defineExpose({ hideKeyboard, focus, addFiles });
         </button>
 
         <button
-          v-if="!isMobileProfile"
           ref="emojiBtnRef"
           type="button"
           class="xamt-icon-btn bordered"
+          :disabled="disabled"
           title="Emoji"
+          @pointerdown.prevent
           @click="toggleEmojiPicker(emojiBtnRef ?? undefined)"
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

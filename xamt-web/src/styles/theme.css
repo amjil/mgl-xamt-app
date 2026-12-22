@@ -1042,6 +1042,19 @@ body,
   word-break: break-word;
 }
 
+.xamt-msg-body .mn-emoji,
+.xamt-rich-render .mn-emoji,
+.xamt-notice-title .mn-emoji {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.22em;
+  height: 1.22em;
+  margin: 0.14em 0;
+  line-height: 1;
+  vertical-align: middle;
+}
+
 .xamt-msg-body,
 .xamt-rich-render,
 .xamt-rich-render .block-wrapper,
@@ -1092,11 +1105,11 @@ body,
   white-space: nowrap;
 }
 
-/* Vertical action column docked outside the right edge of message */
+/* Vertical action column overlapping the message right padding by 0.25rem */
 .xamt-msg-actions {
   position: absolute;
   top: 0.35rem;
-  left: calc(100% + 0.28rem);
+  left: calc(100% - 0.25rem);
   right: auto;
   z-index: 14;
   writing-mode: horizontal-tb;
@@ -1127,15 +1140,6 @@ body,
 
 .xamt-msg-actions::-webkit-scrollbar {
   display: none;
-}
-
-.xamt-msg-actions::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -0.45rem;
-  width: 0.45rem;
 }
 
 .xamt-msg-item:hover .xamt-msg-actions,
@@ -2059,10 +2063,34 @@ body,
   min-height: 0;
   width: auto !important;
   height: 100% !important;
-  font-family: var(--mn-font-script);
+  font-family: var(--mn-font-script), "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   color: var(--mn-text);
+  text-orientation: mixed !important;
+  -webkit-text-orientation: mixed !important;
   overflow-x: auto;
   overflow-y: hidden;
+}
+
+.xamt-rich-host .mgl-editor-scope .editor-content .block-wrapper,
+.xamt-rich-host .mgl-editor-scope .editor-content .block-content {
+  text-orientation: mixed !important;
+  -webkit-text-orientation: mixed !important;
+}
+
+.xamt-rich-host .mgl-editor-scope .editor-content .mn-emoji {
+  writing-mode: horizontal-tb !important;
+  -webkit-writing-mode: horizontal-tb !important;
+  text-orientation: mixed !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.22em;
+  height: 1.22em;
+  margin: 0.14em 0;
+  line-height: 1;
+  vertical-align: middle;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  user-select: all;
 }
 
 .xamt-rich-host .mgl-editor-scope .editor-content [data-block-type="paragraph"] > .block-content {
@@ -3113,12 +3141,17 @@ mgl-candidates[variant="bar"] {
    ========================================================================== */
 
 @media (pointer: coarse) {
-  .mn-emoji {
+  .mn-emoji,
+  .xamt-msg-body .mn-emoji,
+  .xamt-rich-render .mn-emoji,
+  .xamt-notice-title .mn-emoji {
     writing-mode: inherit;
     -webkit-writing-mode: inherit;
+    text-orientation: mixed;
     display: inline;
     width: auto;
     height: auto;
+    margin: 0.12em 0;
     line-height: inherit;
     vertical-align: baseline;
   }
@@ -3255,7 +3288,7 @@ mgl-candidates[variant="bar"] {
 
   .xamt-msg-actions {
     top: 0.3rem;
-    left: calc(100% + 0.2rem);
+    left: calc(100% - 0.2rem);
     width: 2rem;
     max-width: 2rem;
     padding: 0.22rem 0.16rem;
@@ -3317,12 +3350,18 @@ mgl-candidates[variant="bar"] {
   }
 
   .xamt-composer-tools {
-    gap: 0.3rem;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.25rem;
   }
 
   .xamt-composer-tools .xamt-icon-btn {
     min-width: 0;
-    height: 2.1rem;
+    height: 2.05rem;
+    padding: 0;
+  }
+
+  .xamt-send-btn {
+    grid-column: 1 / -1;
   }
 
   .xamt-icon-btn {
