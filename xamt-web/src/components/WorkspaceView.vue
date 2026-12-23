@@ -3,6 +3,8 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useXamtWorkspace } from '../composables/useXamtWorkspace';
 import { useNotifications } from '../composables/useNotifications';
 import { useMessageSearch } from '../composables/useMessageSearch';
+import { usePwa } from '../composables/usePwa';
+import { useWebPush } from '../composables/useWebPush';
 import type {
   AvailableEventSubject,
   ChannelIntegration,
@@ -33,6 +35,8 @@ const emit = defineEmits<{
 }>();
 
 const ws = useXamtWorkspace(props.getAccessToken, props.user);
+const pwa = usePwa();
+const webPush = useWebPush(ws.api);
 
 const composerRef = ref<InstanceType<typeof MessageComposer> | null>(null);
 const drawerOpen = ref(false);
@@ -228,6 +232,81 @@ function closeFloatingPanels(except?: 'nav' | 'members' | 'notifications' | 'sea
   if (except !== 'search' && search.drawerOpen.value) search.closeDrawer();
 }
 
+function postToServiceWorker(msg: Record<string, unknown>): void {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+  if (navigator.serviceWorker.controller) {
+    navigator.serviceWorker.controller.postMessage(msg);
+    return;
+  }
+  void navigator.serviceWorker.ready
+    .then((reg) => reg.active?.postMessage(msg))
+    .catch(() => {});
+}
+
+async function navigateByPath(rawUrl: string): Promise<void> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl, window.location.origin);
+  } catch {
+    return;
+  }
+  const m = parsed.pathname.match(/^\/servers\/([0-9a-f-]{36})\/channels\/([0-9a-f-]{36})$/i);
+  if (!m) return;
+  const [, serverId, channelId] = m;
+  const messageId = parsed.searchParams.get('message_id')?.trim() || '';
+
+  closeFloatingPanels();
+  if (messageId) {
+    try {
+      await ws.jumpToChannelMessage(serverId, channelId, messageId);
+      await nextTick();
+      pulseHighlightMessage(messageId);
+      return;
+    } catch {
+      // Fallback to channel open
+    }
+  }
+  await ws.jumpToChannel(serverId, channelId);
+}
+
+function onServiceWorkerMessage(event: MessageEvent): void {
+  const data = event.data as { type?: string; url?: string; notificationId?: string } | undefined;
+  if (data?.type !== 'XAMT_NAVIGATE') return;
+
+  if (data.notificationId) {
+    const existing = notif.items.value.find((n) => n.notification_id === data.notificationId);
+    if (existing) void notif.markItemRead(existing);
+  }
+  if (data.url) void navigateByPath(data.url);
+}
+
+// Keep browser URL synchronized with active server/channel so SW push suppression matches accurately
+watch(
+  () => [ws.activeServerId.value, ws.activeChannelId.value] as const,
+  ([sid, cid]) => {
+    if (!sid || !cid) return;
+    const nextPath = `/servers/${sid}/channels/${cid}`;
+    if (window.location.pathname !== nextPath) {
+      window.history.replaceState({}, '', nextPath);
+    }
+  },
+);
+
+// Keep OS PWA app icon badge synchronized with unread total
+watch(
+  () => notif.totalUnread.value,
+  (count) => {
+    postToServiceWorker({ type: count > 0 ? 'SET_BADGE' : 'CLEAR_BADGE', count });
+  },
+  { immediate: true },
+);
+
+async function handleLogout(): Promise<void> {
+  await webPush.disablePush(true);
+  postToServiceWorker({ type: 'CLEAR_BADGE' });
+  emit('logout');
+}
+
 function openSearchDrawer(scope: 'channel' | 'server' = 'channel'): void {
   composerRef.value?.hideKeyboard();
   closeFloatingPanels('search');
@@ -318,16 +397,17 @@ function onGlobalKeydown(e: KeyboardEvent): void {
 
 onMounted(async () => {
   window.addEventListener('keydown', onGlobalKeydown);
+  const initialDeepLink = window.location.pathname + window.location.search;
+  const initialInvite = new URLSearchParams(window.location.search).get('invite')?.trim() || '';
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', onServiceWorkerMessage);
+  }
   try {
     await ws.boot();
+    await navigateByPath(initialDeepLink);
     // Auto-open join modal when landing from a shared ?invite=CODE URL.
-    const params = new URLSearchParams(window.location.search);
-    const inviteCode = params.get('invite')?.trim();
-    if (inviteCode) {
-      params.delete('invite');
-      const nextUrl = `${window.location.pathname}${params.toString() ? '?' + params.toString() : ''}`;
-      window.history.replaceState({}, '', nextUrl);
-      primaryField.value = inviteCode.toUpperCase();
+    if (initialInvite) {
+      primaryField.value = initialInvite.toUpperCase();
       modalError.value = '';
       modalMode.value = 'joinServer';
     }
@@ -338,6 +418,9 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onGlobalKeydown);
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.removeEventListener('message', onServiceWorkerMessage);
+  }
   window.clearTimeout(toastTimer);
   if (highlightTimer) clearTimeout(highlightTimer);
 });
@@ -770,7 +853,7 @@ function isMongolianModal(mode: ModalKind): boolean {
         @select="handleSelectServer"
         @create="openModal('createServer')"
         @join="openModal('joinServer')"
-        @logout="emit('logout')"
+        @logout="handleLogout"
         @open-notifications="openNotificationsDrawer"
       />
 
@@ -928,6 +1011,15 @@ function isMongolianModal(mode: ModalKind): boolean {
         :prefs-error="notif.prefsError.value"
         :saving-pref-keys="notif.savingPrefKeys.value"
         :resolve-preference="notif.resolvePreference"
+        :push-supported="webPush.supported.value"
+        :push-server-enabled="webPush.serverEnabled.value"
+        :push-permission="webPush.permission.value"
+        :push-subscribed="webPush.subscribed.value"
+        :push-busy="webPush.busy.value"
+        :push-error="webPush.error.value"
+        :is-ios-safari="pwa.isIosSafari.value"
+        :is-standalone="pwa.isStandalone.value"
+        :can-install-pwa="pwa.canInstall.value"
         @close="notif.drawerOpen.value = false"
         @set-mode="notif.setDrawerMode"
         @select-app="notif.setAppFilter"
@@ -937,6 +1029,8 @@ function isMongolianModal(mode: ModalKind): boolean {
         @mark-all-read="notif.markAllRead"
         @load-more="notif.loadInbox(false)"
         @update-preference="notif.updatePreference"
+        @toggle-push="webPush.togglePush"
+        @install-app="pwa.installApp"
       />
     </template>
 
@@ -1217,6 +1311,15 @@ function isMongolianModal(mode: ModalKind): boolean {
       </div>
     </div>
   </Teleport>
+
+  <div v-if="!pwa.isOnline.value" class="mn-overlay xamt-pwa-banner is-offline" role="status">
+    <span>Offline · ᠰᠦᠯᠵᠢᠶ᠎ᠡ ᠲᠠᠰᠤᠷᠠᠭᠰᠠᠨ</span>
+  </div>
+  <div v-else-if="pwa.needRefresh.value" class="mn-overlay xamt-pwa-banner" role="status">
+    <span>New version ready</span>
+    <button type="button" class="xamt-icon-btn primary" @click="pwa.applyUpdate">Reload</button>
+    <button type="button" class="xamt-icon-btn" @click="pwa.dismissUpdate">×</button>
+  </div>
 
   <!-- Toast -->
   <div

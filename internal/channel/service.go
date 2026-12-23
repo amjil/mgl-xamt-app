@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -484,7 +485,7 @@ func (s *Service) NotifyMessageEvent(ctx context.Context, actorID, channelID uui
 		},
 		Title:    title,
 		Body:     body,
-		DeepLink: fmt.Sprintf("/servers/%s/channels/%s", serverID.String(), channelID.String()),
+		DeepLink: fmt.Sprintf("/servers/%s/channels/%s?message_id=%s", serverID.String(), channelID.String(), url.QueryEscape(in.MessageID)),
 		Metadata: map[string]any{
 			"server_id":    serverID.String(),
 			"channel_id":   channelID.String(),

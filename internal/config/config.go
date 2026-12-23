@@ -48,6 +48,11 @@ type Config struct {
 	NotificationBaseURL      string
 	NotificationServiceName  string
 	NotificationServiceToken string
+
+	// mgl-push internal API
+	PushEndpoint     string
+	PushServiceName  string
+	PushServiceToken string
 }
 
 func Load() (Config, error) {
@@ -90,6 +95,9 @@ func Load() (Config, error) {
 		NotificationBaseURL:      strings.TrimRight(strings.TrimSpace(os.Getenv("NOTIFICATION_BASE_URL")), "/"),
 		NotificationServiceName:  getEnv("NOTIFICATION_SERVICE_NAME", "xamt"),
 		NotificationServiceToken: strings.TrimSpace(os.Getenv("NOTIFICATION_SERVICE_TOKEN")),
+		PushEndpoint:             strings.TrimRight(strings.TrimSpace(os.Getenv("MGL_PUSH_ENDPOINT")), "/"),
+		PushServiceName:          getEnv("MGL_PUSH_SERVICE_NAME", "xamt"),
+		PushServiceToken:         strings.TrimSpace(os.Getenv("MGL_PUSH_SERVICE_TOKEN")),
 	}
 
 	if cfg.DatabaseURL == "" {

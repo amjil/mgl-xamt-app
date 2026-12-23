@@ -266,4 +266,27 @@ export class XamtApiClient {
     )
     return res.reactions ?? {}
   }
+
+  getVapidKey(): Promise<{ enabled: boolean; public_key: string }> {
+    return this.request<{ enabled: boolean; public_key: string }>("GET", "/api/v1/push/vapid-key")
+  }
+
+  savePushSubscription(payload: {
+    endpoint: string
+    expiration_time?: number | null
+    p256dh: string
+    auth: string
+  }): Promise<{ id: string; status: string; subscribed: boolean }> {
+    return this.request<{ id: string; status: string; subscribed: boolean }>(
+      "POST",
+      "/api/v1/push/subscriptions",
+      payload
+    )
+  }
+
+  deletePushSubscription(endpoint: string): Promise<{ subscribed: boolean }> {
+    return this.request<{ subscribed: boolean }>("DELETE", "/api/v1/push/subscriptions", {
+      endpoint,
+    })
+  }
 }

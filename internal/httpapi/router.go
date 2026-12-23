@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"xamt/internal/auth"
 	"xamt/internal/channel"
 	"xamt/internal/events"
+	"xamt/internal/pushclient"
 	"xamt/internal/server"
 )
 
@@ -29,6 +31,7 @@ type Server struct {
 	serverSvc  *server.Service
 	channelSvc *channel.Service
 	routesCfg  *events.RoutesFile
+	pushCli    *pushclient.Client
 }
 
 func NewRouter(
@@ -38,6 +41,7 @@ func NewRouter(
 	serverSvc *server.Service,
 	channelSvc *channel.Service,
 	routesCfg *events.RoutesFile,
+	pushCli *pushclient.Client,
 	allowedOrigins []string,
 ) http.Handler {
 	s := &Server{
@@ -47,6 +51,7 @@ func NewRouter(
 		serverSvc:  serverSvc,
 		channelSvc: channelSvc,
 		routesCfg:  routesCfg,
+		pushCli:    pushCli,
 	}
 
 	r := chi.NewRouter()
@@ -57,6 +62,15 @@ func NewRouter(
 
 	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+	r.Get("/ready", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := s.db.Ping(ctx); err != nil {
+			writeErr(w, http.StatusServiceUnavailable, "database unavailable")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 	})
 
 	// OAuth2 browser login & BFF session endpoints (Cookie based)
@@ -101,6 +115,13 @@ func NewRouter(
 
 		// Batch user profiles for rendering chat message authors
 		r.With(batchUserLimiter.Middleware).Post("/users/batch", s.handleBatchUsers)
+
+		// Web Push subscription proxy -> mgl-push (app_id="xamt")
+		r.Get("/push/vapid-key", s.handleGetVAPIDKey)
+		r.Get("/push/subscriptions", s.handleListPushSubscriptions)
+		r.With(notifyLimiter.Middleware).Post("/push/subscriptions", s.handleSavePushSubscription)
+		r.With(notifyLimiter.Middleware).Delete("/push/subscriptions", s.handleDeletePushSubscriptionByEndpoint)
+		r.With(notifyLimiter.Middleware).Delete("/push/subscriptions/{subscription_id}", s.handleDeletePushSubscriptionByID)
 	})
 
 	return r
@@ -510,6 +531,110 @@ func (s *Server) handleBatchUsers(w http.ResponseWriter, r *http.Request) {
 		items = append(items, u)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *Server) handleGetVAPIDKey(w http.ResponseWriter, r *http.Request) {
+	if s.pushCli == nil || !s.pushCli.Enabled() {
+		writeJSON(w, http.StatusOK, map[string]any{"enabled": false, "public_key": ""})
+		return
+	}
+	pubKey, enabled, err := s.pushCli.GetVAPIDPublicKey(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"enabled": false, "public_key": ""})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"enabled":    enabled,
+		"public_key": pubKey,
+	})
+}
+
+func (s *Server) handleListPushSubscriptions(w http.ResponseWriter, r *http.Request) {
+	if s.pushCli == nil || !s.pushCli.Enabled() {
+		writeJSON(w, http.StatusOK, map[string]any{"items": []pushclient.SubscriptionSummary{}})
+		return
+	}
+	uid, _ := auth.UserIDFromContext(r.Context())
+	items, err := s.pushCli.ListSubscriptions(r.Context(), uid)
+	if err != nil {
+		handlePushErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *Server) handleSavePushSubscription(w http.ResponseWriter, r *http.Request) {
+	if s.pushCli == nil || !s.pushCli.Enabled() {
+		writeErr(w, http.StatusServiceUnavailable, "web push is not configured")
+		return
+	}
+	uid, _ := auth.UserIDFromContext(r.Context())
+	var req pushclient.RegisterInput
+	if err := decodeJSON(w, r, &req, false); err != nil {
+		writeDecodeErr(w, err)
+		return
+	}
+	res, err := s.pushCli.RegisterSubscription(r.Context(), uid, req)
+	if err != nil {
+		handlePushErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":         res.ID,
+		"status":     res.Status,
+		"subscribed": true,
+	})
+}
+
+func (s *Server) handleDeletePushSubscriptionByEndpoint(w http.ResponseWriter, r *http.Request) {
+	if s.pushCli == nil || !s.pushCli.Enabled() {
+		writeJSON(w, http.StatusOK, map[string]bool{"subscribed": false})
+		return
+	}
+	uid, _ := auth.UserIDFromContext(r.Context())
+	var req struct {
+		Endpoint string `json:"endpoint"`
+	}
+	if err := decodeJSON(w, r, &req, false); err != nil {
+		writeDecodeErr(w, err)
+		return
+	}
+	if err := s.pushCli.DeleteSubscriptionByEndpoint(r.Context(), uid, req.Endpoint); err != nil {
+		handlePushErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"subscribed": false})
+}
+
+func (s *Server) handleDeletePushSubscriptionByID(w http.ResponseWriter, r *http.Request) {
+	if s.pushCli == nil || !s.pushCli.Enabled() {
+		writeJSON(w, http.StatusOK, map[string]bool{"subscribed": false})
+		return
+	}
+	uid, _ := auth.UserIDFromContext(r.Context())
+	subID, err := uuid.Parse(chi.URLParam(r, "subscription_id"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid subscription_id")
+		return
+	}
+	if err := s.pushCli.DeleteSubscriptionByID(r.Context(), uid, subID); err != nil {
+		handlePushErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"subscribed": false})
+}
+
+func handlePushErr(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, pushclient.ErrInvalidInput):
+		writeErr(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, pushclient.ErrForbidden):
+		writeErr(w, http.StatusForbidden, err.Error())
+	case errors.Is(err, pushclient.ErrNotFound):
+		writeErr(w, http.StatusNotFound, err.Error())
+	default:
+		writeErr(w, http.StatusServiceUnavailable, "push service unavailable")
+	}
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any, allowEmpty bool) error {

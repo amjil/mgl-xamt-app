@@ -15,6 +15,7 @@ interface PrefTypeMeta {
 const INBOX_APP_TABS = [
   { id: '', label: 'ᠪᠦᠭᠦᠳᠡ' },
   { id: 'xamt', label: 'Xamt' },
+  { id: 'zuno', label: 'Zuno' },
   { id: 'nomio', label: 'Nomio' },
   { id: 'zangila', label: 'Zangila' },
   { id: 'amjil', label: 'Amjil' },
@@ -22,6 +23,7 @@ const INBOX_APP_TABS = [
 
 const PREF_APP_TABS = [
   { id: 'xamt', label: 'Xamt' },
+  { id: 'zuno', label: 'Zuno' },
   { id: 'nomio', label: 'Nomio' },
   { id: 'zangila', label: 'Zangila' },
   { id: 'amjil', label: 'Amjil' },
@@ -32,6 +34,13 @@ const APP_NOTIFICATION_TYPES: Record<string, PrefTypeMeta[]> = {
     { type: 'message.mention', label: '@ ᠳᠤᠷᠠᠳᠬᠤ', code: 'message.mention' },
     { type: 'message.reply', label: 'ᠬᠠᠷᠢᠭᠤᠯᠬᠤ', code: 'message.reply' },
     { type: 'conversation.invite', label: 'ᠤᠷᠢᠯᠭ᠎ᠠ', code: 'conversation.invite' },
+  ],
+  zuno: [
+    { type: 'social.follow', label: 'ᠳᠠᠭᠠᠬᠤ', code: 'social.follow' },
+    { type: 'social.like', label: 'ᠲᠠᠭᠠᠯᠠᠬᠤ', code: 'social.like' },
+    { type: 'social.reply', label: 'ᠬᠠᠷᠢᠭᠤᠯᠬᠤ', code: 'social.reply' },
+    { type: 'social.repost', label: 'ᠳᠠᠮᠵᠢᠭᠤᠯᠬᠤ', code: 'social.repost' },
+    { type: 'social.mention', label: '@ ᠳᠤᠷᠠᠳᠬᠤ', code: 'social.mention' },
   ],
   nomio: [
     { type: 'content.published', label: 'ᠨᠡᠢᠲᠡᠯᠡᠭᠰᠡᠨ', code: 'content.published' },
@@ -63,6 +72,15 @@ const props = defineProps<{
   prefsError: string;
   savingPrefKeys: Record<string, boolean>;
   resolvePreference: (appId: string, notificationType: string) => EffectivePrefState;
+  pushSupported?: boolean;
+  pushServerEnabled?: boolean;
+  pushPermission?: NotificationPermission;
+  pushSubscribed?: boolean;
+  pushBusy?: boolean;
+  pushError?: string;
+  isIosSafari?: boolean;
+  isStandalone?: boolean;
+  canInstallPwa?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -82,6 +100,8 @@ const emit = defineEmits<{
       pushEnabled: boolean;
     },
   ];
+  togglePush: [];
+  installApp: [];
 }>();
 
 const currentAppTypes = computed<PrefTypeMeta[]>(
@@ -277,6 +297,57 @@ function formatShortTime(iso: string): string {
         </div>
 
         <template v-else>
+          <section class="xamt-pref-card is-device-push">
+            <div class="xamt-pref-card-head">
+              <span class="xamt-pref-badge">WEB PUSH</span>
+              <h4 class="xamt-pref-title mn-text">ᠲᠥᠬᠥᠭᠡᠷᠦᠮᠵᠢ ᠶᠢᠨ ᠲᠦᠯᠬᠢᠯᠲᠡ</h4>
+            </div>
+
+            <div class="xamt-pref-switches">
+              <p v-if="isIosSafari && !isStandalone" class="xamt-pref-note">
+                iOS: Share → Add to Home Screen
+              </p>
+              <p v-else-if="!pushSupported" class="xamt-pref-note">
+                Push unsupported
+              </p>
+              <p v-else-if="!pushServerEnabled" class="xamt-pref-note">
+                mgl-push not configured
+              </p>
+              <button
+                v-else
+                type="button"
+                role="switch"
+                class="xamt-pref-row"
+                :aria-checked="Boolean(pushSubscribed)"
+                :disabled="pushBusy || pushPermission === 'denied'"
+                @click="emit('togglePush')"
+              >
+                <span class="xamt-pref-row-label mn-text">
+                  {{ pushSubscribed ? 'ᠨᠡᠭᠡᠭᠡᠯᠲᠡᠲᠡᠢ' : 'ᠬᠠᠭᠠᠯᠲᠠᠲᠠᠢ' }}
+                </span>
+                <span class="xamt-switch" :class="{ 'is-on': pushSubscribed }">
+                  <span class="xamt-switch-thumb" />
+                </span>
+              </button>
+
+              <p v-if="pushPermission === 'denied'" class="xamt-sheet-error">
+                Permission blocked
+              </p>
+              <p v-if="pushError" class="xamt-sheet-error" role="alert">
+                {{ pushError }}
+              </p>
+
+              <button
+                v-if="canInstallPwa && !isStandalone"
+                type="button"
+                class="xamt-vbtn primary mn-text xamt-pwa-install-btn"
+                @click="emit('installApp')"
+              >
+                ᠠᠫᠫ ᠰᠠᠭᠤᠯᠭᠠᠬᠤ
+              </button>
+            </div>
+          </section>
+
           <!-- App-level wildcard '*' master toggle card -->
           <section class="xamt-pref-card is-master">
             <div class="xamt-pref-card-head">

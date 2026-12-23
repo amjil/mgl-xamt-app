@@ -21,6 +21,7 @@ import (
 	"xamt/internal/httpapi"
 	"xamt/internal/messagingclient"
 	"xamt/internal/notify"
+	"xamt/internal/pushclient"
 	"xamt/internal/server"
 )
 
@@ -96,6 +97,11 @@ func main() {
 	}
 	channelSvc := channel.NewService(pool, msgCli, routesCfg, notifier)
 
+	var pushCli *pushclient.Client
+	if cfg.PushEndpoint != "" && cfg.PushServiceToken != "" {
+		pushCli = pushclient.NewClient(cfg.PushEndpoint, cfg.PushServiceName, cfg.PushServiceToken)
+	}
+
 	var bus *busclient.Client
 	if cfg.EventBusEnabled {
 		bus, err = busclient.Connect(busconfig.Config{
@@ -130,15 +136,7 @@ func main() {
 		oauthH.RunCleanup(ctx, 6*time.Hour, logger)
 	}()
 
-	router := httpapi.NewRouter(
-		pool,
-		oauthH,
-		verifier,
-		serverSvc,
-		channelSvc,
-		routesCfg,
-		cfg.AllowedOrigins,
-	)
+	router := httpapi.NewRouter(pool, oauthH, verifier, serverSvc, channelSvc, routesCfg, pushCli, cfg.AllowedOrigins)
 	srv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           router,

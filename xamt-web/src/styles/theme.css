@@ -4197,3 +4197,60 @@ mgl-candidates[variant="bar"] {
 .xamt-switch.is-on .xamt-switch-thumb {
   transform: translateX(0.85rem);
 }
+
+/* ==========================================================================
+   PWA Status Banner & Device Web Push Card
+   ========================================================================== */
+
+.xamt-pref-card.is-device-push {
+  background: linear-gradient(160deg, #eff6ff, #eef2ff);
+  border-color: rgba(79, 70, 229, 0.3);
+  border-left: 3px solid var(--mn-accent);
+}
+
+.xamt-pref-note {
+  margin: 0;
+  text-orientation: sideways;
+  font-family: var(--mn-font-ui);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--mn-muted);
+}
+
+.xamt-pwa-install-btn {
+  padding: 0.6rem 0.4rem;
+  font-size: 14px;
+}
+
+.xamt-pwa-banner {
+  position: fixed;
+  left: calc(5rem + var(--mn-safe-left));
+  bottom: calc(0.85rem + var(--mn-safe-bottom) + var(--xamt-kb-h, 0px));
+  z-index: 575;
+  writing-mode: horizontal-tb;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.48rem 0.75rem;
+  border-radius: 0.75rem;
+  background: var(--mn-surface);
+  border: 1px solid var(--mn-line-strong);
+  color: var(--mn-text);
+  font-family: var(--mn-font-ui);
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: var(--xamt-shadow-lg);
+}
+
+.xamt-pwa-banner.is-offline {
+  background: #7c2d12;
+  border-color: transparent;
+  color: #ffffff;
+}
+
+@media (max-width: 768px) {
+  .xamt-pwa-banner {
+    left: calc(0.75rem + var(--mn-safe-left));
+    bottom: calc(0.75rem + var(--mn-safe-bottom) + var(--xamt-kb-h, 0px));
+  }
+}

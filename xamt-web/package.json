@@ -5,14 +5,20 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vue-tsc -b && vite build",
+    "build": "vue-tsc --noEmit && tsc -p tsconfig.sw.json --noEmit && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
     "mgl-common-ui": "file:../../mgl-common-ui.js",
     "mgl-web-ime": "file:../../mgl-web-ime",
     "mongolian-editor": "file:../../richtext-editor.js",
-    "vue": "^3.5.13"
+    "vue": "^3.5.13",
+    "workbox-cacheable-response": "^7.4.1",
+    "workbox-core": "^7.4.1",
+    "workbox-expiration": "^7.4.1",
+    "workbox-precaching": "^7.4.1",
+    "workbox-routing": "^7.4.1",
+    "workbox-strategies": "^7.4.1"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
@@ -20,6 +26,7 @@
     "@vue/tsconfig": "^0.9.1",
     "typescript": "~5.9.3",
     "vite": "^7.2.7",
+    "vite-plugin-pwa": "^2.0.0",
     "vue-tsc": "^3.1.5"
   }
 }

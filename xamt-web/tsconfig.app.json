@@ -20,5 +20,6 @@
     "src/**/*.d.ts",
     "src/**/*.vue",
     "../../mgl-messaging/src/sdk/messaging/**/*.ts"
-  ]
+  ],
+  "exclude": ["src/sw.ts"]
 }

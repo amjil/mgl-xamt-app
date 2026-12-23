@@ -28,6 +28,11 @@ export function useAuth() {
       accessToken = sess.access_token
       expiresAtMs = Date.parse(sess.expires_at)
       return true
+    } catch {
+      user.value = null
+      accessToken = ""
+      expiresAtMs = 0
+      return false
     } finally {
       loading.value = false
     }
