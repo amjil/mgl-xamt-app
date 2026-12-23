@@ -35,6 +35,14 @@ function extractSubscription(sub: PushSubscription | PushSubscriptionJSON): {
   };
 }
 
+function formatError(stage: string, err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (/failed to fetch/i.test(msg)) {
+    return `${stage}: network error (${msg})`;
+  }
+  return msg;
+}
+
 export function useWebPush(api: XamtApiClient) {
   const supported = ref(
     typeof window !== 'undefined' &&
@@ -61,7 +69,7 @@ export function useWebPush(api: XamtApiClient) {
     }
   }
 
-  async function flushPendingUnsubscribe(): Promise<void> {
+  async function flushPendingUnsubscribe(skipEndpoint = ''): Promise<void> {
     let pending = '';
     try {
       pending = localStorage.getItem(PENDING_UNSUB_KEY) || '';
@@ -69,6 +77,14 @@ export function useWebPush(api: XamtApiClient) {
       return;
     }
     if (!pending) return;
+    if (skipEndpoint && pending === skipEndpoint) {
+      try {
+        localStorage.removeItem(PENDING_UNSUB_KEY);
+      } catch {
+        // Ignore
+      }
+      return;
+    }
     try {
       await api.deletePushSubscription(pending);
       localStorage.removeItem(PENDING_UNSUB_KEY);
@@ -81,8 +97,6 @@ export function useWebPush(api: XamtApiClient) {
     error.value = '';
     if (!supported.value) return;
     permission.value = Notification.permission;
-
-    await flushPendingUnsubscribe();
 
     try {
       const cfg = await api.getVapidKey();
@@ -97,29 +111,43 @@ export function useWebPush(api: XamtApiClient) {
     if (!reg) return;
 
     const existing = await reg.pushManager.getSubscription();
+    await flushPendingUnsubscribe(existing?.endpoint || '');
+
     if (!existing) {
       subscribed.value = false;
       return;
     }
-    subscribed.value = true;
 
     if (serverEnabled.value) {
       const payload = extractSubscription(existing);
       if (payload) {
-        await api.savePushSubscription(payload).catch(() => {});
+        try {
+          await api.savePushSubscription(payload);
+          subscribed.value = true;
+        } catch {
+          subscribed.value = false;
+        }
+        return;
       }
     }
+    subscribed.value = true;
   }
 
   async function enablePush(): Promise<boolean> {
     if (!supported.value || busy.value) return false;
     busy.value = true;
     error.value = '';
+    let createdNewSub: PushSubscription | null = null;
+
     try {
       if (!vapidPublicKey) {
-        const cfg = await api.getVapidKey();
-        serverEnabled.value = Boolean(cfg.enabled && cfg.public_key);
-        vapidPublicKey = cfg.public_key || '';
+        try {
+          const cfg = await api.getVapidKey();
+          serverEnabled.value = Boolean(cfg.enabled && cfg.public_key);
+          vapidPublicKey = cfg.public_key || '';
+        } catch (err) {
+          throw new Error(formatError('vapid-key', err));
+        }
       }
       if (!serverEnabled.value || !vapidPublicKey) {
         throw new Error('Server Web Push is not enabled');
@@ -136,16 +164,30 @@ export function useWebPush(api: XamtApiClient) {
 
       let sub = await reg.pushManager.getSubscription();
       if (!sub) {
-        sub = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
-        });
+        try {
+          sub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+          });
+          createdNewSub = sub;
+        } catch (err) {
+          throw new Error(formatError('pushManager.subscribe', err));
+        }
       }
 
       const payload = extractSubscription(sub);
       if (!payload) throw new Error('Failed to extract browser push keys');
 
-      await api.savePushSubscription(payload);
+      try {
+        await api.savePushSubscription(payload);
+      } catch (err) {
+        // Roll back newly minted browser subscription so next retry starts cleanly
+        if (createdNewSub) {
+          await createdNewSub.unsubscribe().catch(() => {});
+        }
+        throw new Error(formatError('save-subscription', err));
+      }
+
       try {
         localStorage.removeItem(PENDING_UNSUB_KEY);
       } catch {
@@ -154,6 +196,7 @@ export function useWebPush(api: XamtApiClient) {
       subscribed.value = true;
       return true;
     } catch (err) {
+      subscribed.value = false;
       error.value = err instanceof Error ? err.message : String(err);
       return false;
     } finally {
@@ -176,7 +219,6 @@ export function useWebPush(api: XamtApiClient) {
           await api.deletePushSubscription(endpoint);
           localStorage.removeItem(PENDING_UNSUB_KEY);
         } catch {
-          // Persist failed unsubscription so it retries when network recovers (spec 10.4)
           try {
             localStorage.setItem(PENDING_UNSUB_KEY, endpoint);
           } catch {

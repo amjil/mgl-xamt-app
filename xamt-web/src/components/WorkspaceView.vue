@@ -1019,7 +1019,7 @@ function isMongolianModal(mode: ModalKind): boolean {
         :is-standalone="pwa.isStandalone.value"
         :can-install-pwa="pwa.canInstall.value"
         @close="notif.drawerOpen.value = false"
-        @set-mode="notif.setDrawerMode"
+        @set-mode="(m) => { notif.setDrawerMode(m); if (m === 'preferences') void webPush.refreshState(); }"
         @open-item="handleOpenNotification"
         @delete-item="notif.deleteItem"
         @mark-all-read="notif.markAllRead"
