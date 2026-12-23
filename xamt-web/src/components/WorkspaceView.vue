@@ -1001,8 +1001,6 @@ function isMongolianModal(mode: ModalKind): boolean {
       <NotificationDrawer
         :mode="notif.drawerMode.value"
         :items="notif.items.value"
-        :app-filter="notif.appFilter.value"
-        :pref-app="notif.prefApp.value"
         :total-unread="notif.totalUnread.value"
         :loading="notif.loading.value"
         :loading-more="notif.loadingMore.value"
@@ -1022,8 +1020,6 @@ function isMongolianModal(mode: ModalKind): boolean {
         :can-install-pwa="pwa.canInstall.value"
         @close="notif.drawerOpen.value = false"
         @set-mode="notif.setDrawerMode"
-        @select-app="notif.setAppFilter"
-        @select-pref-app="notif.setPrefApp"
         @open-item="handleOpenNotification"
         @delete-item="notif.deleteItem"
         @mark-all-read="notif.markAllRead"

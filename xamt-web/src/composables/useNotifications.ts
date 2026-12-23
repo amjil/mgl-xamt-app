@@ -6,6 +6,8 @@ import {
 } from '../api/notifications';
 import type { ChannelIndexItem } from '../api/xamt';
 
+const APP_ID = 'xamt';
+
 export interface IncomingAlert {
   notificationId: string;
   appId: string;
@@ -34,19 +36,16 @@ export function useNotifications(options: {
   const api = new NotificationApiClient(options.getAccessToken);
 
   const drawerOpen = ref(false);
-  const appFilter = ref('');
   const items = ref<NotificationItem[]>([]);
   const nextCursor = ref('');
   const loading = ref(false);
   const loadingMore = ref(false);
 
   const totalUnread = ref(0);
-  const unreadByApp = ref<Record<string, number>>({});
   const unreadByScope = ref<Record<string, number>>({});
   const isPageVisible = ref(typeof document !== 'undefined' ? document.visibilityState === 'visible' : true);
 
   const drawerMode = ref<NotificationDrawerMode>('inbox');
-  const prefApp = ref('xamt');
   const preferences = ref<NotificationPreference[]>([]);
   const mandatoryTypes = ref<string[]>(['security.alert']);
   const prefsLoading = ref(false);
@@ -54,8 +53,8 @@ export function useNotifications(options: {
   const prefsError = ref('');
   const savingPrefKeys = ref<Record<string, boolean>>({});
 
-  function prefKey(appId: string, notificationType: string): string {
-    return `${appId}:${notificationType}`;
+  function prefKey(notificationType: string): string {
+    return `${APP_ID}:${notificationType}`;
   }
 
   async function loadPreferences(force = false): Promise<void> {
@@ -63,7 +62,7 @@ export function useNotifications(options: {
     prefsLoading.value = true;
     prefsError.value = '';
     try {
-      const res = await api.listPreferences();
+      const res = await api.listPreferences(APP_ID);
       preferences.value = res.items ?? [];
       if (res.mandatory_types?.length) {
         mandatoryTypes.value = res.mandatory_types;
@@ -79,35 +78,25 @@ export function useNotifications(options: {
   function setDrawerMode(mode: NotificationDrawerMode): void {
     drawerMode.value = mode;
     if (mode === 'preferences') {
-      if (appFilter.value) {
-        prefApp.value = appFilter.value;
-      }
       void loadPreferences();
     } else {
       void loadInbox(true);
     }
   }
 
-  function setPrefApp(appId: string): void {
-    prefApp.value = appId;
-    if (!prefsLoaded.value) {
-      void loadPreferences();
-    }
-  }
-
   /**
-   * Mirrors backend ResolveEffectivePreference:
-   * exact type > app wildcard '*' > server default (true/true), with mandatory lock.
+   * Mirrors backend ResolveEffectivePreference for APP_ID:
+   * exact type > wildcard '*' > server default (true/true), with mandatory lock.
    */
-  function resolvePreference(appId: string, notificationType: string): EffectivePrefState {
+  function resolvePreference(notificationType: string): EffectivePrefState {
     const wildcard = preferences.value.find(
-      (p) => p.app_id === appId && p.notification_type === '*',
+      (p) => p.app_id === APP_ID && p.notification_type === '*',
     );
     const exact =
       notificationType === '*'
         ? wildcard
         : preferences.value.find(
-            (p) => p.app_id === appId && p.notification_type === notificationType,
+            (p) => p.app_id === APP_ID && p.notification_type === notificationType,
           );
 
     const isMandatory =
@@ -139,19 +128,18 @@ export function useNotifications(options: {
   }
 
   async function updatePreference(input: {
-    appId: string;
     notificationType: string;
     inboxEnabled: boolean;
     pushEnabled: boolean;
   }): Promise<void> {
-    const key = prefKey(input.appId, input.notificationType);
+    const key = prefKey(input.notificationType);
     if (savingPrefKeys.value[key]) return;
 
     prefsError.value = '';
     const prevList = preferences.value.map((p) => ({ ...p }));
     const optimistic: NotificationPreference = {
       user_id: prevList[0]?.user_id ?? '',
-      app_id: input.appId,
+      app_id: APP_ID,
       notification_type: input.notificationType,
       inbox_enabled: input.inboxEnabled,
       push_enabled: input.pushEnabled,
@@ -159,7 +147,7 @@ export function useNotifications(options: {
     };
 
     const idx = preferences.value.findIndex(
-      (p) => p.app_id === input.appId && p.notification_type === input.notificationType,
+      (p) => p.app_id === APP_ID && p.notification_type === input.notificationType,
     );
     if (idx >= 0) {
       preferences.value = [
@@ -173,7 +161,7 @@ export function useNotifications(options: {
 
     savingPrefKeys.value = { ...savingPrefKeys.value, [key]: true };
     try {
-      const saved = await api.upsertPreference(input.appId, input.notificationType, {
+      const saved = await api.upsertPreference(APP_ID, input.notificationType, {
         inbox_enabled: input.inboxEnabled,
         push_enabled: input.pushEnabled,
       });
@@ -232,11 +220,11 @@ export function useNotifications(options: {
     try {
       const focused = activeScopeIfFocused();
       const res = await api.unreadCount({
+        appId: APP_ID,
         excludeScope: focused || undefined,
-        excludeApp: focused ? 'xamt' : undefined,
+        excludeApp: focused ? APP_ID : undefined,
       });
       totalUnread.value = res.total ?? 0;
-      unreadByApp.value = res.by_app ?? {};
       unreadByScope.value = res.by_scope ?? {};
     } catch {
       // Keep UI resilient if notification service is temporarily unreachable
@@ -255,7 +243,7 @@ export function useNotifications(options: {
       totalUnread.value = Math.max(0, totalUnread.value - prev);
     }
     try {
-      await api.markReadByScope('xamt', scope);
+      await api.markReadByScope(APP_ID, scope);
     } catch {
       // Non-fatal
     }
@@ -270,7 +258,7 @@ export function useNotifications(options: {
     }
     try {
       const res = await api.list({
-        appId: appFilter.value || undefined,
+        appId: APP_ID,
         limit: 25,
         cursor: reset ? undefined : nextCursor.value,
       });
@@ -291,11 +279,6 @@ export function useNotifications(options: {
     }
   }
 
-  async function setAppFilter(appId: string): Promise<void> {
-    appFilter.value = appId;
-    await loadInbox(true);
-  }
-
   async function markItemRead(item: NotificationItem): Promise<void> {
     if (item.is_read) return;
     item.is_read = true;
@@ -304,11 +287,9 @@ export function useNotifications(options: {
   }
 
   async function markAllRead(): Promise<void> {
-    await api.markReadAll(appFilter.value);
+    await api.markReadAll(APP_ID);
     for (const item of items.value) {
-      if (!appFilter.value || item.app_id === appFilter.value) {
-        item.is_read = true;
-      }
+      item.is_read = true;
     }
     await refreshUnreadCount();
   }
@@ -346,18 +327,16 @@ export function useNotifications(options: {
         void refreshUnreadCount();
       },
       onCreated: (evt) => {
+        // Ignore notifications belonging to other apps
+        if (evt.app_id !== APP_ID) return;
+
         const focused = activeScopeIfFocused();
-        // Suppress & immediately mark read when the user is actively viewing this channel in the foreground
-        if (evt.app_id === 'xamt' && evt.scope_key && evt.scope_key === focused) {
+        if (evt.scope_key && evt.scope_key === focused) {
           void api.markRead(evt.notification_id).catch(() => {});
           return;
         }
 
         totalUnread.value += 1;
-        unreadByApp.value = {
-          ...unreadByApp.value,
-          [evt.app_id]: (unreadByApp.value[evt.app_id] ?? 0) + 1,
-        };
         if (evt.scope_key) {
           unreadByScope.value = {
             ...unreadByScope.value,
@@ -365,7 +344,7 @@ export function useNotifications(options: {
           };
         }
 
-        if (drawerOpen.value && (!appFilter.value || appFilter.value === evt.app_id)) {
+        if (drawerOpen.value) {
           items.value = [
             {
               notification_id: evt.notification_id,
@@ -412,31 +391,26 @@ export function useNotifications(options: {
 
   return {
     drawerOpen,
-    appFilter,
     items,
     nextCursor,
     loading,
     loadingMore,
     totalUnread,
-    unreadByApp,
     notifyByChannel,
     notifyByServer,
     openDrawer,
-    setAppFilter,
     loadInbox,
     markItemRead,
     markAllRead,
     deleteItem,
     refreshUnreadCount,
     drawerMode,
-    prefApp,
     preferences,
     mandatoryTypes,
     prefsLoading,
     prefsError,
     savingPrefKeys,
     setDrawerMode,
-    setPrefApp,
     loadPreferences,
     resolvePreference,
     updatePreference,

@@ -12,58 +12,15 @@ interface PrefTypeMeta {
   code: string;
 }
 
-const INBOX_APP_TABS = [
-  { id: '', label: 'ᠪᠦᠭᠦᠳᠡ' },
-  { id: 'xamt', label: 'Xamt' },
-  { id: 'zuno', label: 'Zuno' },
-  { id: 'nomio', label: 'Nomio' },
-  { id: 'zangila', label: 'Zangila' },
-  { id: 'amjil', label: 'Amjil' },
+const XAMT_NOTIFICATION_TYPES: PrefTypeMeta[] = [
+  { type: 'message.mention', label: '@ ᠳᠤᠷᠠᠳᠬᠤ', code: 'message.mention' },
+  { type: 'message.reply', label: 'ᠬᠠᠷᠢᠭᠤᠯᠬᠤ', code: 'message.reply' },
+  { type: 'conversation.invite', label: 'ᠤᠷᠢᠯᠭ᠎ᠠ', code: 'conversation.invite' },
 ];
-
-const PREF_APP_TABS = [
-  { id: 'xamt', label: 'Xamt' },
-  { id: 'zuno', label: 'Zuno' },
-  { id: 'nomio', label: 'Nomio' },
-  { id: 'zangila', label: 'Zangila' },
-  { id: 'amjil', label: 'Amjil' },
-];
-
-const APP_NOTIFICATION_TYPES: Record<string, PrefTypeMeta[]> = {
-  xamt: [
-    { type: 'message.mention', label: '@ ᠳᠤᠷᠠᠳᠬᠤ', code: 'message.mention' },
-    { type: 'message.reply', label: 'ᠬᠠᠷᠢᠭᠤᠯᠬᠤ', code: 'message.reply' },
-    { type: 'conversation.invite', label: 'ᠤᠷᠢᠯᠭ᠎ᠠ', code: 'conversation.invite' },
-  ],
-  zuno: [
-    { type: 'social.follow', label: 'ᠳᠠᠭᠠᠬᠤ', code: 'social.follow' },
-    { type: 'social.like', label: 'ᠲᠠᠭᠠᠯᠠᠬᠤ', code: 'social.like' },
-    { type: 'social.reply', label: 'ᠬᠠᠷᠢᠭᠤᠯᠬᠤ', code: 'social.reply' },
-    { type: 'social.repost', label: 'ᠳᠠᠮᠵᠢᠭᠤᠯᠬᠤ', code: 'social.repost' },
-    { type: 'social.mention', label: '@ ᠳᠤᠷᠠᠳᠬᠤ', code: 'social.mention' },
-  ],
-  nomio: [
-    { type: 'content.published', label: 'ᠨᠡᠢᠲᠡᠯᠡᠭᠰᠡᠨ', code: 'content.published' },
-    { type: 'content.reviewed', label: 'ᠬᠢᠨᠠᠯᠲᠠ', code: 'content.reviewed' },
-  ],
-  zangila: [
-    { type: 'social.follow', label: 'ᠳᠠᠭᠠᠬᠤ', code: 'social.follow' },
-    { type: 'social.like', label: 'ᠲᠠᠭᠠᠯᠠᠬᠤ', code: 'social.like' },
-    { type: 'social.comment', label: 'ᠰᠡᠳᠬᠢᠭᠳᠡᠯ', code: 'social.comment' },
-    { type: 'social.reply', label: 'ᠬᠠᠷᠢᠭᠤᠯᠬᠤ', code: 'social.reply' },
-    { type: 'social.mention', label: '@ ᠳᠤᠷᠠᠳᠬᠤ', code: 'social.mention' },
-  ],
-  amjil: [
-    { type: 'system.announcement', label: 'ᠰᠢᠰᠲ᠋ᠧᠮ ᠦᠨ ᠵᠠᠷ', code: 'system.announcement' },
-    { type: 'security.alert', label: 'ᠠᠶᠤᠯᠭᠦᠢ ᠶᠢᠨ ᠰᠡᠷᠡᠮᠵᠢᠯᠡᠭᠦᠯᠭᠡ', code: 'security.alert' },
-  ],
-};
 
 const props = defineProps<{
   mode: NotificationDrawerMode;
   items: NotificationItem[];
-  appFilter: string;
-  prefApp: string;
   totalUnread: number;
   loading: boolean;
   loadingMore: boolean;
@@ -71,7 +28,7 @@ const props = defineProps<{
   prefsLoading: boolean;
   prefsError: string;
   savingPrefKeys: Record<string, boolean>;
-  resolvePreference: (appId: string, notificationType: string) => EffectivePrefState;
+  resolvePreference: (notificationType: string) => EffectivePrefState;
   pushSupported?: boolean;
   pushServerEnabled?: boolean;
   pushPermission?: NotificationPermission;
@@ -86,15 +43,12 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
   setMode: [mode: NotificationDrawerMode];
-  selectApp: [appId: string];
-  selectPrefApp: [appId: string];
   openItem: [item: NotificationItem];
   deleteItem: [item: NotificationItem];
   markAllRead: [];
   loadMore: [];
   updatePreference: [
     payload: {
-      appId: string;
       notificationType: string;
       inboxEnabled: boolean;
       pushEnabled: boolean;
@@ -104,24 +58,19 @@ const emit = defineEmits<{
   installApp: [];
 }>();
 
-const currentAppTypes = computed<PrefTypeMeta[]>(
-  () => APP_NOTIFICATION_TYPES[props.prefApp] ?? [],
-);
-
-const appMasterState = computed(() => props.resolvePreference(props.prefApp, '*'));
+const appMasterState = computed(() => props.resolvePreference('*'));
 
 function isMongolian(text: string): boolean {
   return /[\u1800-\u18AF]/.test(text);
 }
 
-function isSaving(appId: string, notifType: string): boolean {
-  return Boolean(props.savingPrefKeys[`${appId}:${notifType}`]);
+function isSaving(notifType: string): boolean {
+  return Boolean(props.savingPrefKeys[`xamt:${notifType}`]);
 }
 
 function onToggleInbox(notifType: string, cur: EffectivePrefState): void {
-  if (cur.mandatory || isSaving(props.prefApp, notifType)) return;
+  if (cur.mandatory || isSaving(notifType)) return;
   emit('updatePreference', {
-    appId: props.prefApp,
     notificationType: notifType,
     inboxEnabled: !cur.inboxEnabled,
     pushEnabled: cur.pushEnabled,
@@ -129,9 +78,8 @@ function onToggleInbox(notifType: string, cur: EffectivePrefState): void {
 }
 
 function onTogglePush(notifType: string, cur: EffectivePrefState): void {
-  if (cur.pushMandatory || !cur.inboxEnabled || isSaving(props.prefApp, notifType)) return;
+  if (cur.pushMandatory || !cur.inboxEnabled || isSaving(notifType)) return;
   emit('updatePreference', {
-    appId: props.prefApp,
     notificationType: notifType,
     inboxEnabled: cur.inboxEnabled,
     pushEnabled: !cur.pushEnabled,
@@ -201,24 +149,8 @@ function formatShortTime(iso: string): string {
       </div>
     </header>
 
-    <!-- Mode A: Notification Inbox -->
+    <!-- Mode A: Xamt Notification Inbox -->
     <template v-if="mode === 'inbox'">
-      <div class="xamt-notif-tabs">
-        <button
-          v-for="tab in INBOX_APP_TABS"
-          :key="tab.id || 'all'"
-          type="button"
-          class="xamt-notif-tab"
-          :class="[
-            { active: appFilter === tab.id },
-            isMongolian(tab.label) ? 'mn-text' : 'is-latin',
-          ]"
-          @click="emit('selectApp', tab.id)"
-        >
-          {{ tab.label }}
-        </button>
-      </div>
-
       <div class="xamt-notif-list" data-mn-scroll-x>
         <div v-if="loading" class="xamt-notif-empty mn-text">ᠠᠴᠢᠶᠠᠯᠠᠵᠤ ᠪᠠᠢᠨ᠎ᠠ…</div>
         <div v-else-if="items.length === 0" class="xamt-notif-empty mn-text">ᠮᠡᠳᠡᠭᠳᠡᠯ ᠦᠭᠡᠢ</div>
@@ -232,7 +164,6 @@ function formatShortTime(iso: string): string {
         >
           <div class="xamt-notif-meta">
             <span v-if="!item.is_read" class="xamt-notif-dot" aria-hidden="true" />
-            <span class="xamt-notif-app">{{ item.app_id }}</span>
             <span class="xamt-notif-time">{{ formatShortTime(item.created_at) }}</span>
             <button
               type="button"
@@ -272,22 +203,60 @@ function formatShortTime(iso: string): string {
       </div>
     </template>
 
-    <!-- Mode B: Application & Type Notification Preferences -->
+    <!-- Mode B: Xamt Notification Preferences -->
     <template v-else>
-      <div class="xamt-notif-tabs">
-        <button
-          v-for="tab in PREF_APP_TABS"
-          :key="tab.id"
-          type="button"
-          class="xamt-notif-tab is-latin"
-          :class="{ active: prefApp === tab.id }"
-          @click="emit('selectPrefApp', tab.id)"
-        >
-          {{ tab.label }}
-        </button>
-      </div>
-
       <div class="xamt-notif-list xamt-pref-list" data-mn-scroll-x>
+        <section class="xamt-pref-card is-device-push">
+          <div class="xamt-pref-card-head">
+            <span class="xamt-pref-badge">WEB PUSH</span>
+            <h4 class="xamt-pref-title mn-text">ᠲᠥᠬᠥᠭᠡᠷᠦᠮᠵᠢ ᠶᠢᠨ ᠲᠦᠯᠬᠢᠯᠲᠡ</h4>
+          </div>
+
+          <div class="xamt-pref-switches">
+            <p v-if="isIosSafari && !isStandalone" class="xamt-pref-note">
+              iOS: Share → Add to Home Screen
+            </p>
+            <p v-else-if="!pushSupported" class="xamt-pref-note">
+              Push unsupported
+            </p>
+            <p v-else-if="!pushServerEnabled" class="xamt-pref-note">
+              mgl-push not configured
+            </p>
+            <button
+              v-else
+              type="button"
+              role="switch"
+              class="xamt-pref-row"
+              :aria-checked="Boolean(pushSubscribed)"
+              :disabled="pushBusy || pushPermission === 'denied'"
+              @click="emit('togglePush')"
+            >
+              <span class="xamt-pref-row-label mn-text">
+                {{ pushSubscribed ? 'ᠨᠡᠭᠡᠭᠡᠯᠲᠡᠲᠡᠢ' : 'ᠬᠠᠭᠠᠯᠲᠠᠲᠠᠢ' }}
+              </span>
+              <span class="xamt-switch" :class="{ 'is-on': pushSubscribed }">
+                <span class="xamt-switch-thumb" />
+              </span>
+            </button>
+
+            <p v-if="pushPermission === 'denied'" class="xamt-sheet-error">
+              Permission blocked
+            </p>
+            <p v-if="pushError" class="xamt-sheet-error" role="alert">
+              {{ pushError }}
+            </p>
+
+            <button
+              v-if="canInstallPwa && !isStandalone"
+              type="button"
+              class="xamt-vbtn primary mn-text xamt-pwa-install-btn"
+              @click="emit('installApp')"
+            >
+              ᠠᠫᠫ ᠰᠠᠭᠤᠯᠭᠠᠬᠤ
+            </button>
+          </div>
+        </section>
+
         <p v-if="prefsError" class="xamt-sheet-error" role="alert">
           {{ prefsError }}
         </p>
@@ -297,61 +266,10 @@ function formatShortTime(iso: string): string {
         </div>
 
         <template v-else>
-          <section class="xamt-pref-card is-device-push">
-            <div class="xamt-pref-card-head">
-              <span class="xamt-pref-badge">WEB PUSH</span>
-              <h4 class="xamt-pref-title mn-text">ᠲᠥᠬᠥᠭᠡᠷᠦᠮᠵᠢ ᠶᠢᠨ ᠲᠦᠯᠬᠢᠯᠲᠡ</h4>
-            </div>
-
-            <div class="xamt-pref-switches">
-              <p v-if="isIosSafari && !isStandalone" class="xamt-pref-note">
-                iOS: Share → Add to Home Screen
-              </p>
-              <p v-else-if="!pushSupported" class="xamt-pref-note">
-                Push unsupported
-              </p>
-              <p v-else-if="!pushServerEnabled" class="xamt-pref-note">
-                mgl-push not configured
-              </p>
-              <button
-                v-else
-                type="button"
-                role="switch"
-                class="xamt-pref-row"
-                :aria-checked="Boolean(pushSubscribed)"
-                :disabled="pushBusy || pushPermission === 'denied'"
-                @click="emit('togglePush')"
-              >
-                <span class="xamt-pref-row-label mn-text">
-                  {{ pushSubscribed ? 'ᠨᠡᠭᠡᠭᠡᠯᠲᠡᠲᠡᠢ' : 'ᠬᠠᠭᠠᠯᠲᠠᠲᠠᠢ' }}
-                </span>
-                <span class="xamt-switch" :class="{ 'is-on': pushSubscribed }">
-                  <span class="xamt-switch-thumb" />
-                </span>
-              </button>
-
-              <p v-if="pushPermission === 'denied'" class="xamt-sheet-error">
-                Permission blocked
-              </p>
-              <p v-if="pushError" class="xamt-sheet-error" role="alert">
-                {{ pushError }}
-              </p>
-
-              <button
-                v-if="canInstallPwa && !isStandalone"
-                type="button"
-                class="xamt-vbtn primary mn-text xamt-pwa-install-btn"
-                @click="emit('installApp')"
-              >
-                ᠠᠫᠫ ᠰᠠᠭᠤᠯᠭᠠᠬᠤ
-              </button>
-            </div>
-          </section>
-
-          <!-- App-level wildcard '*' master toggle card -->
+          <!-- Wildcard '*' master toggle card -->
           <section class="xamt-pref-card is-master">
             <div class="xamt-pref-card-head">
-              <span class="xamt-pref-badge">{{ prefApp.toUpperCase() }} · *</span>
+              <span class="xamt-pref-badge">XAMT · *</span>
               <h4 class="xamt-pref-title mn-text">ᠪᠦᠬᠦ ᠮᠡᠳᠡᠭᠳᠡᠯ</h4>
             </div>
 
@@ -361,7 +279,7 @@ function formatShortTime(iso: string): string {
                 role="switch"
                 class="xamt-pref-row"
                 :aria-checked="appMasterState.inboxEnabled"
-                :disabled="isSaving(prefApp, '*')"
+                :disabled="isSaving('*')"
                 @click="onToggleInbox('*', appMasterState)"
               >
                 <span class="xamt-pref-row-label mn-text">ᠬᠠᠢᠷᠴᠠᠭ</span>
@@ -376,7 +294,7 @@ function formatShortTime(iso: string): string {
                 class="xamt-pref-row"
                 :class="{ 'is-dim': !appMasterState.inboxEnabled }"
                 :aria-checked="appMasterState.inboxEnabled && appMasterState.pushEnabled"
-                :disabled="!appMasterState.inboxEnabled || isSaving(prefApp, '*')"
+                :disabled="!appMasterState.inboxEnabled || isSaving('*')"
                 @click="onTogglePush('*', appMasterState)"
               >
                 <span class="xamt-pref-row-label mn-text">ᠲᠦᠯᠬᠢᠯᠲᠡ</span>
@@ -392,25 +310,25 @@ function formatShortTime(iso: string): string {
 
           <!-- Per-type override cards -->
           <section
-            v-for="meta in currentAppTypes"
-            :key="`${prefApp}:${meta.type}`"
+            v-for="meta in XAMT_NOTIFICATION_TYPES"
+            :key="meta.type"
             class="xamt-pref-card"
             :class="{
-              'is-mandatory': resolvePreference(prefApp, meta.type).mandatory,
-              'is-inherited': resolvePreference(prefApp, meta.type).inherited,
+              'is-mandatory': resolvePreference(meta.type).mandatory,
+              'is-inherited': resolvePreference(meta.type).inherited,
             }"
           >
             <div class="xamt-pref-card-head">
               <span class="xamt-pref-code">{{ meta.code }}</span>
               <h4 class="xamt-pref-title mn-text">{{ meta.label }}</h4>
               <span
-                v-if="resolvePreference(prefApp, meta.type).mandatory"
+                v-if="resolvePreference(meta.type).mandatory"
                 class="xamt-pref-lock mn-text"
               >
                 ᠬᠠᠭᠠᠵᠤ ᠪᠣᠯᠬᠤ ᠦᠭᠡᠢ
               </span>
               <span
-                v-else-if="resolvePreference(prefApp, meta.type).inherited"
+                v-else-if="resolvePreference(meta.type).inherited"
                 class="xamt-pref-hint"
               >
                 *
@@ -422,19 +340,16 @@ function formatShortTime(iso: string): string {
                 type="button"
                 role="switch"
                 class="xamt-pref-row"
-                :aria-checked="resolvePreference(prefApp, meta.type).inboxEnabled"
-                :disabled="
-                  resolvePreference(prefApp, meta.type).mandatory ||
-                  isSaving(prefApp, meta.type)
-                "
-                @click="onToggleInbox(meta.type, resolvePreference(prefApp, meta.type))"
+                :aria-checked="resolvePreference(meta.type).inboxEnabled"
+                :disabled="resolvePreference(meta.type).mandatory || isSaving(meta.type)"
+                @click="onToggleInbox(meta.type, resolvePreference(meta.type))"
               >
                 <span class="xamt-pref-row-label mn-text">ᠬᠠᠢᠷᠴᠠᠭ</span>
                 <span
                   class="xamt-switch"
                   :class="{
-                    'is-on': resolvePreference(prefApp, meta.type).inboxEnabled,
-                    'is-locked': resolvePreference(prefApp, meta.type).mandatory,
+                    'is-on': resolvePreference(meta.type).inboxEnabled,
+                    'is-locked': resolvePreference(meta.type).mandatory,
                   }"
                 >
                   <span class="xamt-switch-thumb" />
@@ -445,26 +360,26 @@ function formatShortTime(iso: string): string {
                 type="button"
                 role="switch"
                 class="xamt-pref-row"
-                :class="{ 'is-dim': !resolvePreference(prefApp, meta.type).inboxEnabled }"
+                :class="{ 'is-dim': !resolvePreference(meta.type).inboxEnabled }"
                 :aria-checked="
-                  resolvePreference(prefApp, meta.type).inboxEnabled &&
-                  resolvePreference(prefApp, meta.type).pushEnabled
+                  resolvePreference(meta.type).inboxEnabled &&
+                  resolvePreference(meta.type).pushEnabled
                 "
                 :disabled="
-                  resolvePreference(prefApp, meta.type).pushMandatory ||
-                  !resolvePreference(prefApp, meta.type).inboxEnabled ||
-                  isSaving(prefApp, meta.type)
+                  resolvePreference(meta.type).pushMandatory ||
+                  !resolvePreference(meta.type).inboxEnabled ||
+                  isSaving(meta.type)
                 "
-                @click="onTogglePush(meta.type, resolvePreference(prefApp, meta.type))"
+                @click="onTogglePush(meta.type, resolvePreference(meta.type))"
               >
                 <span class="xamt-pref-row-label mn-text">ᠲᠦᠯᠬᠢᠯᠲᠡ</span>
                 <span
                   class="xamt-switch"
                   :class="{
                     'is-on':
-                      resolvePreference(prefApp, meta.type).inboxEnabled &&
-                      resolvePreference(prefApp, meta.type).pushEnabled,
-                    'is-locked': resolvePreference(prefApp, meta.type).pushMandatory,
+                      resolvePreference(meta.type).inboxEnabled &&
+                      resolvePreference(meta.type).pushEnabled,
+                    'is-locked': resolvePreference(meta.type).pushMandatory,
                   }"
                 >
                   <span class="xamt-switch-thumb" />
