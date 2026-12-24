@@ -3648,16 +3648,18 @@ mgl-candidates[variant="bar"] {
 .xamt-notif-card {
   flex: 0 0 auto;
   height: 100%;
-  max-width: 9.5rem;
-  padding: 0.65rem 0.55rem;
+  width: auto;
+  min-width: 6.5rem;
+  max-width: 13.5rem;
+  padding: 0.65rem 0.6rem;
   border-radius: 0.78rem;
   background: var(--mn-surface);
   border: 1px solid var(--mn-line);
   border-left: 3px solid transparent;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.4rem;
+  flex-direction: column; /* left -> right in vertical-lr */
+  align-items: stretch;
+  gap: 0.5rem;
   cursor: pointer;
   box-sizing: border-box;
   transition: background-color 140ms ease, border-color 140ms ease;
@@ -3675,11 +3677,15 @@ mgl-candidates[variant="bar"] {
 
 .xamt-notif-meta {
   flex: 0 0 auto;
-  width: 100%;
+  width: auto;
+  height: 100%;
   display: flex;
   flex-direction: row; /* top -> bottom in vertical-lr */
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.4rem;
+  padding-right: 0.45rem;
+  border-right: 1px solid var(--mn-line);
+  box-sizing: border-box;
 }
 
 .xamt-notif-dot {
@@ -3707,8 +3713,9 @@ mgl-candidates[variant="bar"] {
 }
 
 .xamt-notif-del {
-  margin-inline-start: auto;
+  margin-top: auto;
   writing-mode: horizontal-tb;
+  flex-shrink: 0;
   width: 1.45rem;
   height: 1.45rem;
   border: 0;
@@ -3716,6 +3723,9 @@ mgl-candidates[variant="bar"] {
   background: transparent;
   color: var(--mn-muted);
   font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
 }
 
@@ -3725,21 +3735,26 @@ mgl-candidates[variant="bar"] {
 }
 
 .xamt-notif-title {
+  flex: 0 0 auto;
   margin: 0;
   font-size: 16px;
   font-weight: 600;
   color: var(--mn-text);
   line-height: 1.45;
-  max-inline-size: 100%;
+  max-height: 100%;
+  max-width: 5.5rem;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .xamt-notif-body {
+  flex: 1 1 auto;
+  min-width: 1.4rem;
   margin: 0;
   font-size: 14.5px;
   color: var(--mn-muted);
   line-height: 1.55;
+  max-height: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -3893,7 +3908,9 @@ mgl-candidates[variant="bar"] {
 .xamt-search-card {
   flex: 0 0 auto;
   height: 100%;
-  max-width: 10.5rem;
+  width: auto;
+  min-width: 6.5rem;
+  max-width: 12.5rem;
   padding: 0.65rem 0.58rem;
   border-radius: 0.78rem;
   background: var(--mn-surface);
@@ -3901,8 +3918,8 @@ mgl-candidates[variant="bar"] {
   border-left: 3px solid transparent;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 0.42rem;
+  align-items: stretch;
+  gap: 0.45rem;
   cursor: pointer;
   box-sizing: border-box;
   transition: background-color 140ms ease, border-color 140ms ease;
@@ -3916,11 +3933,15 @@ mgl-candidates[variant="bar"] {
 
 .xamt-search-card-meta {
   flex: 0 0 auto;
-  width: 100%;
+  width: auto;
+  height: 100%;
   display: flex;
   flex-direction: row; /* top -> bottom in vertical-lr */
   align-items: center;
   gap: 0.38rem;
+  padding-right: 0.42rem;
+  border-right: 1px solid var(--mn-line);
+  box-sizing: border-box;
 }
 
 .xamt-search-channel-tag {
@@ -4285,4 +4306,206 @@ mgl-candidates[variant="bar"] {
     left: calc(0.75rem + var(--mn-safe-left));
     bottom: calc(0.75rem + var(--mn-safe-bottom) + var(--xamt-kb-h, 0px));
   }
+}
+
+/* ==========================================================================
+   Current User Identity (Desktop & Narrow Rail) + Non-Active Channel Badges
+   ========================================================================== */
+
+.xamt-rail-account {
+  flex-direction: column;
+  align-items: center;
+  gap: 0.28rem;
+}
+
+.xamt-rail-account__avatar-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.xamt-rail-account__dot {
+  right: -2px;
+  bottom: -2px;
+}
+
+.xamt-rail-account__name {
+  max-width: 3.65rem;
+  font-family: var(--mn-font-ui);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--mn-muted);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.xamt-server-badge.is-msg,
+.xamt-mobile-notif-dot.is-msg {
+  background: var(--mn-accent);
+}
+
+.xamt-mobile-nav-btn {
+  position: relative;
+}
+
+.xamt-mobile-account-btn {
+  position: relative;
+  flex: 0 0 auto;
+  width: 2.15rem;
+  height: 2.15rem;
+  padding: 0;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--mn-accent), var(--mn-indigo));
+  color: #ffffff;
+  font-family: var(--mn-font-ui);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.24);
+}
+
+.xamt-mobile-account-img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+}
+
+.xamt-mobile-account-dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 2px solid var(--xamt-sidebar-bg);
+  background: #94a3b8;
+}
+
+.xamt-mobile-account-dot.connected {
+  background: var(--mn-success);
+}
+
+.xamt-mobile-account-dot.connecting,
+.xamt-mobile-account-dot.reconnecting {
+  background: #f59e0b;
+}
+
+.xamt-account-popover {
+  position: fixed;
+  left: calc(3.6rem + var(--mn-safe-left));
+  bottom: calc(0.75rem + var(--mn-safe-bottom));
+  z-index: 300;
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+  height: min(14rem, calc(var(--mn-vh, 100dvh) - 3rem));
+  max-width: calc(100vw - 4.5rem);
+  padding: 0.5rem;
+  border-radius: 0.85rem;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid var(--mn-line-strong);
+  box-shadow: var(--xamt-shadow-lg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  display: flex;
+  flex-direction: column; /* left -> right: user | status | logout */
+  align-items: stretch;
+  gap: 0.3rem;
+  box-sizing: border-box;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.xamt-account-popover__head {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: row; /* top -> bottom */
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.6rem 0.45rem 0.35rem;
+  border-right: 1px solid var(--mn-line);
+}
+
+.xamt-account-popover__avatar {
+  width: 1.85rem;
+  height: 1.85rem;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--mn-accent), var(--mn-indigo));
+  font-size: 11.5px;
+  overflow: hidden;
+}
+
+.xamt-account-popover__name {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--mn-text);
+  max-inline-size: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xamt-account-popover__name.is-latin {
+  text-orientation: sideways;
+  font-family: var(--mn-font-ui);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.xamt-account-popover__handle {
+  text-orientation: sideways;
+  font-family: var(--mn-font-ui);
+  font-size: 11.5px;
+  color: var(--mn-muted);
+  white-space: nowrap;
+}
+
+.xamt-account-popover__status {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: row; /* top -> bottom */
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.6rem 0.45rem;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--mn-muted);
+  opacity: 0.85;
+  white-space: nowrap;
+}
+
+.xamt-account-popover__logout {
+  flex: 0 0 auto;
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 0.65rem 0.5rem;
+  border: 0;
+  border-radius: 0.55rem;
+  background: transparent;
+  font-family: var(--mn-font-script);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--mn-danger);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease;
+}
+
+.xamt-account-popover__logout:hover {
+  background: rgba(220, 38, 38, 0.1);
 }

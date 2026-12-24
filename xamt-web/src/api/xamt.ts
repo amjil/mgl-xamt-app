@@ -56,8 +56,9 @@ export interface ChannelIndexItem {
 }
 
 export interface ChannelNotifyPayload {
-  type: "message.reply" | "message.mention"
-  recipient_user_ids: string[]
+  type: "message.new" | "message.reply" | "message.mention"
+  recipient_user_ids?: string[]
+  exclude_user_ids?: string[]
   message_id: string
   actor_name: string
   excerpt: string

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useXamtWorkspace } from '../composables/useXamtWorkspace';
 import { useNotifications } from '../composables/useNotifications';
 import { useMessageSearch } from '../composables/useMessageSearch';
@@ -165,6 +165,43 @@ const search = useMessageSearch({
   allChannels: ws.allChannels,
 });
 
+const accountMenuOpen = ref(false);
+
+const currentUserLabel = computed(
+  () => props.user.display_name || props.user.username || 'user',
+);
+const currentUserInitial = computed(
+  () => Array.from(currentUserLabel.value.trim())[0]?.toUpperCase() || 'U',
+);
+
+const connectionStatusLabel = computed(() => {
+  if (ws.messaging.connectionState.value === 'connected') return 'ᠬᠣᠯᠪᠣᠭᠳᠠᠭᠰᠠᠨ';
+  if (ws.messaging.connectionState.value === 'disconnected') return 'ᠲᠠᠰᠤᠷᠠᠭᠰᠠᠨ';
+  return 'ᠬᠣᠯᠪᠣᠭᠳᠠᠵᠤ ᠪᠠᠢᠨ᠎ᠠ…';
+});
+
+const otherChannelsUnreadCount = computed(() => {
+  const ids = new Set<string>([
+    ...Object.keys(ws.unreadByChannel.value),
+    ...Object.keys(notif.notifyByChannel.value),
+  ]);
+  let total = 0;
+  for (const chId of ids) {
+    if (chId === ws.activeChannelId.value) continue;
+    total += Math.max(
+      ws.unreadByChannel.value[chId] ?? 0,
+      notif.notifyByChannel.value[chId] ?? 0,
+    );
+  }
+  return total;
+});
+
+const hasOtherChannelAlert = computed(() =>
+  Object.entries(notif.notifyByChannel.value).some(
+    ([chId, cnt]) => chId !== ws.activeChannelId.value && cnt > 0,
+  ),
+);
+
 watch(
   () => search.hits.value,
   (list) => {
@@ -230,11 +267,20 @@ function handleReturnToLatest(): void {
   });
 }
 
-function closeFloatingPanels(except?: 'nav' | 'members' | 'notifications' | 'search'): void {
+function closeFloatingPanels(except?: 'nav' | 'members' | 'notifications' | 'search' | 'account'): void {
   if (except !== 'nav') drawerOpen.value = false;
   if (except !== 'members') showMembers.value = false;
   if (except !== 'notifications') notif.drawerOpen.value = false;
   if (except !== 'search' && search.drawerOpen.value) search.closeDrawer();
+  if (except !== 'account') accountMenuOpen.value = false;
+}
+
+function toggleAccountMenu(): void {
+  if (!accountMenuOpen.value) {
+    composerRef.value?.hideKeyboard();
+    closeFloatingPanels('account');
+  }
+  accountMenuOpen.value = !accountMenuOpen.value;
 }
 
 function postToServiceWorker(msg: Record<string, unknown>): void {
@@ -299,7 +345,7 @@ watch(
 
 // Keep OS PWA app icon badge synchronized with unread total
 watch(
-  () => notif.totalUnread.value,
+  () => Math.max(notif.totalUnread.value, otherChannelsUnreadCount.value),
   (count) => {
     postToServiceWorker({ type: count > 0 ? 'SET_BADGE' : 'CLEAR_BADGE', count });
   },
@@ -396,6 +442,7 @@ function onGlobalKeydown(e: KeyboardEvent): void {
   else if (search.drawerOpen.value) search.closeDrawer();
   else if (notif.drawerOpen.value) notif.drawerOpen.value = false;
   else if (showMembers.value) showMembers.value = false;
+  else if (accountMenuOpen.value) accountMenuOpen.value = false;
   else if (drawerOpen.value) drawerOpen.value = false;
   else if (replyTarget.value) replyTarget.value = null;
 }
@@ -780,12 +827,24 @@ function isMongolianModal(mode: ModalKind): boolean {
   <div class="mn-shell xamt-shell">
     <!-- Mobile-only slim left vertical rail -->
     <aside class="xamt-mobile-rail">
-      <button type="button" class="xamt-icon-btn" aria-label="Open navigation" @click="openDrawer">
+      <button
+        type="button"
+        class="xamt-icon-btn xamt-mobile-nav-btn"
+        aria-label="Open navigation"
+        @click="openDrawer"
+      >
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <line x1="3" y1="6" x2="21" y2="6" />
           <line x1="3" y1="12" x2="21" y2="12" />
           <line x1="3" y1="18" x2="21" y2="18" />
         </svg>
+        <span
+          v-if="otherChannelsUnreadCount > 0"
+          class="xamt-mobile-notif-dot"
+          :class="{ 'is-msg': !hasOtherChannelAlert }"
+        >
+          {{ otherChannelsUnreadCount > 9 ? '9+' : otherChannelsUnreadCount }}
+        </span>
       </button>
 
       <div class="xamt-mobile-channel-title mn-text" @click="openDrawer">
@@ -841,15 +900,28 @@ function isMongolianModal(mode: ModalKind): boolean {
         class="xamt-icon-btn"
         :class="{ active: showMembers }"
         aria-label="Members"
+        title="ᠭᠡᠰᠢᠭᠦᠳ (Members)"
         @click="toggleMembers"
       >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
           <circle cx="9" cy="7" r="4" />
+          <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
         </svg>
       </button>
 
-      <span class="xamt-status-dot" :class="ws.messaging.connectionState.value" />
+      <button
+        type="button"
+        class="xamt-mobile-account-btn"
+        :title="`${currentUserLabel} (@${user.username}) · ${ws.messaging.connectionState.value}`"
+        aria-label="Current user"
+        @click="toggleAccountMenu"
+      >
+        <img v-if="user.avatar_url" :src="user.avatar_url" class="xamt-mobile-account-img" alt="" />
+        <span v-else>{{ currentUserInitial }}</span>
+        <span class="xamt-mobile-account-dot" :class="ws.messaging.connectionState.value" />
+      </button>
     </aside>
 
     <!-- Mobile backdrops -->
@@ -863,6 +935,7 @@ function isMongolianModal(mode: ModalKind): boolean {
         :user="user"
         :connection-state="ws.messaging.connectionState.value"
         :notify-by-server="notif.notifyByServer.value"
+        :unread-by-server="ws.unreadByServer.value"
         :total-unread="notif.totalUnread.value"
         @select="handleSelectServer"
         @create="openModal('createServer')"
@@ -1065,6 +1138,46 @@ function isMongolianModal(mode: ModalKind): boolean {
         @load-more="search.loadMore"
         @select-hit="handleSelectSearchHit"
       />
+    </template>
+
+    <template v-if="accountMenuOpen">
+      <div class="xamt-member-backdrop" @click="accountMenuOpen = false" />
+      <div class="xamt-account-popover" role="dialog" aria-label="Account menu">
+        <!-- Column 1: current user avatar and name -->
+        <div class="xamt-account-popover__head">
+          <div class="xamt-avatar xamt-account-popover__avatar">
+            <img v-if="user.avatar_url" :src="user.avatar_url" class="xamt-mobile-account-img" alt="" />
+            <span v-else>{{ currentUserInitial }}</span>
+          </div>
+          <span
+            class="xamt-account-popover__name"
+            :class="isMongolianText(currentUserLabel) ? 'mn-text' : 'is-latin'"
+          >
+            {{ currentUserLabel }}
+          </span>
+          <span
+            v-if="user.username && user.username !== currentUserLabel"
+            class="xamt-account-popover__handle"
+          >
+            @{{ user.username }}
+          </span>
+        </div>
+
+        <!-- Column 2: connection status -->
+        <div class="xamt-account-popover__status">
+          <span class="xamt-status-dot" :class="ws.messaging.connectionState.value" />
+          <span class="mn-text">{{ connectionStatusLabel }}</span>
+        </div>
+
+        <!-- Column 3: log out -->
+        <button
+          type="button"
+          class="xamt-account-popover__logout mn-text"
+          @click="accountMenuOpen = false; handleLogout()"
+        >
+          ᠭᠠᠷᠬᠤ
+        </button>
+      </div>
     </template>
   </Teleport>
 

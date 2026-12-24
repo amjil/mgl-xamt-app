@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && tsc -p tsconfig.sw.json --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "deploy": "rsync -avz --delete dist/ root@100.64.0.1:/var/www/xamt/"
   },
   "dependencies": {
     "mgl-common-ui": "file:../../mgl-common-ui.js",

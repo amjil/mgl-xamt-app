@@ -75,11 +75,6 @@ export function useXamtWorkspace(
 
   const pendingNotifies = new Map<string, PendingNotifyEntry>();
 
-  function hasNotificationTargets(text: string, replyTo?: ReplyRef | null): boolean {
-    if (replyTo) return true;
-    return /@[\p{L}\p{N}_.-]{2,32}/u.test(text);
-  }
-
   function tryDispatchConfirmed(msg: {
     message_id: string;
     client_message_id?: string;
@@ -173,37 +168,58 @@ export function useXamtWorkspace(
     return convId ? (messaging.messagesByConv[convId] ?? []) : [];
   });
 
-  // Unread count per channel based on loaded conversation messages vs persisted last-read message ID.
-  const unreadByChannel = computed<Record<string, number>>(() => {
-    const result: Record<string, number> = {};
+  const allKnownChannels = computed(() => {
+    const byId = new Map<string, { server_id: string; channel_id: string; messaging_conversation_id: string }>();
+    for (const ch of allChannels.value) {
+      byId.set(ch.channel_id, ch);
+    }
     for (const list of Object.values(channelsByServer)) {
       for (const ch of list) {
-        if (ch.channel_id === activeChannelId.value) {
-          result[ch.channel_id] = 0;
-          continue;
-        }
-        const msgs = messaging.messagesByConv[ch.messaging_conversation_id];
-        if (!msgs || msgs.length === 0) {
-          result[ch.channel_id] = 0;
-          continue;
-        }
-        const lastReadId = lastReadByConv[ch.messaging_conversation_id];
-        if (!lastReadId) {
-          const others = msgs.filter((m) => m.sender_id !== currentUser.user_id && !m.deleted_at);
-          result[ch.channel_id] = others.length;
-          continue;
-        }
-        const idx = msgs.findIndex((m) => m.message_id === lastReadId);
-        if (idx === -1) {
-          result[ch.channel_id] = msgs.filter((m) => m.sender_id !== currentUser.user_id).length;
-        } else {
-          result[ch.channel_id] = msgs
-            .slice(idx + 1)
-            .filter((m) => m.sender_id !== currentUser.user_id && !m.deleted_at).length;
-        }
+        byId.set(ch.channel_id, ch);
+      }
+    }
+    return Array.from(byId.values());
+  });
+
+  const unreadByChannel = computed<Record<string, number>>(() => {
+    const result: Record<string, number> = {};
+    for (const ch of allKnownChannels.value) {
+      if (ch.channel_id === activeChannelId.value) {
+        result[ch.channel_id] = 0;
+        continue;
+      }
+      const msgs = messaging.messagesByConv[ch.messaging_conversation_id];
+      if (!msgs || msgs.length === 0) {
+        result[ch.channel_id] = 0;
+        continue;
+      }
+      const lastReadId = lastReadByConv[ch.messaging_conversation_id];
+      if (!lastReadId) {
+        result[ch.channel_id] = msgs.filter((m) => m.sender_id !== currentUser.user_id && !m.deleted_at).length;
+        continue;
+      }
+      const idx = msgs.findIndex((m) => m.message_id === lastReadId);
+      if (idx === -1) {
+        result[ch.channel_id] = msgs.filter((m) => m.sender_id !== currentUser.user_id && !m.deleted_at).length;
+      } else {
+        result[ch.channel_id] = msgs
+          .slice(idx + 1)
+          .filter((m) => m.sender_id !== currentUser.user_id && !m.deleted_at).length;
       }
     }
     return result;
+  });
+
+  const unreadByServer = computed<Record<string, number>>(() => {
+    const out: Record<string, number> = {};
+    const byCh = unreadByChannel.value;
+    for (const ch of allKnownChannels.value) {
+      const cnt = byCh[ch.channel_id] ?? 0;
+      if (cnt > 0) {
+        out[ch.server_id] = (out[ch.server_id] ?? 0) + cnt;
+      }
+    }
+    return out;
   });
 
   function persistReadCursors(): void {
@@ -434,6 +450,15 @@ export function useXamtWorkspace(
         excerpt: params.text,
       }).catch(() => {});
     }
+
+    const excluded = Array.from(new Set([...replyRecipients, ...mentionRecipients]));
+    void api.notifyChannel(params.channelId, {
+      type: 'message.new',
+      exclude_user_ids: excluded,
+      message_id: params.messageId,
+      actor_name: params.actorName,
+      excerpt: params.text,
+    }).catch(() => {});
   }
 
   async function boot(): Promise<void> {
@@ -611,13 +636,14 @@ export function useXamtWorkspace(
     const msgType = attachments.length > 0 && !trimmed ? attachments[0].attachment_type : 'text';
     const targetServerId = activeServerId.value;
     const targetChannelId = activeChannelId.value;
+    const excerpt = trimmed || (attachments.length > 0 ? '📎' : '');
     const clientMsgId = await messaging.sendOptimistic(convId, msgType, content, { attachments });
-    if (targetChannelId && hasNotificationTargets(trimmed, opts?.replyTo)) {
+    if (targetChannelId && excerpt) {
       pendingNotifies.set(clientMsgId, {
         serverId: targetServerId,
         channelId: targetChannelId,
         convId,
-        text: trimmed,
+        text: excerpt,
         actorName: currentUser.display_name || currentUser.username,
         replyTo: opts?.replyTo,
         queuedAt: Date.now(),
@@ -669,6 +695,7 @@ export function useXamtWorkspace(
     displayedMessages,
     searchMessages: messaging.client.searchMessages.bind(messaging.client),
     unreadByChannel,
+    unreadByServer,
     usersById,
     ensureUsersLoaded,
     reactionsByMsg,

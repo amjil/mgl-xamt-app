@@ -57,8 +57,9 @@ type ChannelIndexItem struct {
 }
 
 type MessageNotifyInput struct {
-	Type             string      `json:"type"` // "message.reply" | "message.mention"
-	RecipientUserIDs []uuid.UUID `json:"recipient_user_ids"`
+	Type             string      `json:"type"` // "message.new" | "message.reply" | "message.mention"
+	RecipientUserIDs []uuid.UUID `json:"recipient_user_ids,omitempty"`
+	ExcludeUserIDs   []uuid.UUID `json:"exclude_user_ids,omitempty"`
 	MessageID        string      `json:"message_id"`
 	ActorName        string      `json:"actor_name"`
 	Excerpt          string      `json:"excerpt"`
@@ -413,18 +414,20 @@ func (s *Service) ensureMessagingMembership(ctx context.Context, userID uuid.UUI
 
 const maxNotifyRecipients = 50
 
-// NotifyMessageEvent validates server membership for both actor and recipients,
-// resolves the authoritative actor name from DB, strips self-notifications,
-// and dispatches a channel-scoped notification.
+// NotifyMessageEvent validates server membership, resolves the authoritative actor name,
+// strips self-notifications, and dispatches a channel-scoped notification.
 func (s *Service) NotifyMessageEvent(ctx context.Context, actorID, channelID uuid.UUID, in MessageNotifyInput) error {
 	if s.notifier == nil {
 		return nil
 	}
-	if in.Type != "message.reply" && in.Type != "message.mention" {
+	if in.Type != "message.new" && in.Type != "message.reply" && in.Type != "message.mention" {
 		return ErrInvalidInput
 	}
 	in.MessageID = strings.TrimSpace(in.MessageID)
-	if in.MessageID == "" || len(in.RecipientUserIDs) == 0 || len(in.RecipientUserIDs) > maxNotifyRecipients {
+	if in.MessageID == "" {
+		return ErrInvalidInput
+	}
+	if in.Type != "message.new" && (len(in.RecipientUserIDs) == 0 || len(in.RecipientUserIDs) > maxNotifyRecipients) {
 		return ErrInvalidInput
 	}
 
@@ -445,46 +448,74 @@ func (s *Service) NotifyMessageEvent(ctx context.Context, actorID, channelID uui
 		return err
 	}
 
-	// Keep unique recipients who are not the actor.
-	seen := make(map[uuid.UUID]struct{}, len(in.RecipientUserIDs))
-	candidates := make([]uuid.UUID, 0, len(in.RecipientUserIDs))
-	for _, id := range in.RecipientUserIDs {
-		if id == uuid.Nil || id == actorID {
-			continue
+	var recipients []uuid.UUID
+	if in.Type == "message.new" {
+		excluded := make([]uuid.UUID, 0, len(in.ExcludeUserIDs)+1)
+		excluded = append(excluded, actorID)
+		for _, id := range in.ExcludeUserIDs {
+			if id != uuid.Nil {
+				excluded = append(excluded, id)
+			}
 		}
-		if _, dup := seen[id]; dup {
-			continue
-		}
-		seen[id] = struct{}{}
-		candidates = append(candidates, id)
-	}
-	if len(candidates) == 0 {
-		return nil
-	}
-
-	rows, err := s.db.Query(ctx, `
-		SELECT user_id
-		FROM server_members
-		WHERE server_id = $1 AND user_id = ANY($2)
-	`, serverID, candidates)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-
-	recipients := make([]uuid.UUID, 0, len(candidates))
-	for rows.Next() {
-		var uid uuid.UUID
-		if err := rows.Scan(&uid); err != nil {
+		rows, err := s.db.Query(ctx, `
+			SELECT user_id
+			FROM server_members
+			WHERE server_id = $1 AND NOT (user_id = ANY($2))
+		`, serverID, excluded)
+		if err != nil {
 			return err
 		}
-		recipients = append(recipients, uid)
-	}
-	if err := rows.Err(); err != nil || len(recipients) == 0 {
-		return err
+		for rows.Next() {
+			var uid uuid.UUID
+			if scanErr := rows.Scan(&uid); scanErr != nil {
+				rows.Close()
+				return scanErr
+			}
+			recipients = append(recipients, uid)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil || len(recipients) == 0 {
+			return err
+		}
+	} else {
+		seen := make(map[uuid.UUID]struct{}, len(in.RecipientUserIDs))
+		candidates := make([]uuid.UUID, 0, len(in.RecipientUserIDs))
+		for _, id := range in.RecipientUserIDs {
+			if id == uuid.Nil || id == actorID {
+				continue
+			}
+			if _, dup := seen[id]; dup {
+				continue
+			}
+			seen[id] = struct{}{}
+			candidates = append(candidates, id)
+		}
+		if len(candidates) == 0 {
+			return nil
+		}
+
+		rows, err := s.db.Query(ctx, `
+			SELECT user_id
+			FROM server_members
+			WHERE server_id = $1 AND user_id = ANY($2)
+		`, serverID, candidates)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var uid uuid.UUID
+			if scanErr := rows.Scan(&uid); scanErr != nil {
+				rows.Close()
+				return scanErr
+			}
+			recipients = append(recipients, uid)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil || len(recipients) == 0 {
+			return err
+		}
 	}
 
-	// Always load authoritative actor name from local users table (never trust client-supplied actor_name).
 	var actorName string
 	_ = s.db.QueryRow(ctx, `
 		SELECT COALESCE(NULLIF(BTRIM(display_name), ''), username)
@@ -496,9 +527,15 @@ func (s *Service) NotifyMessageEvent(ctx context.Context, actorID, channelID uui
 		actorName = "Xamt"
 	}
 
-	title := actorName + " ᠴᠢᠮᠠᠢ ᠳᠤᠷᠠᠳᠪᠠ · #" + channelName
-	if in.Type == "message.reply" {
+	title := actorName + " · #" + channelName
+	priority := "normal"
+	switch in.Type {
+	case "message.mention":
+		title = actorName + " ᠴᠢᠮᠠᠢ ᠳᠤᠷᠠᠳᠪᠠ · #" + channelName
+		priority = "high"
+	case "message.reply":
 		title = actorName + " ᠬᠠᠷᠢᠭᠤᠯᠪᠠ · #" + channelName
+		priority = "high"
 	}
 
 	body := strings.TrimSpace(in.Excerpt)
@@ -506,25 +543,32 @@ func (s *Service) NotifyMessageEvent(ctx context.Context, actorID, channelID uui
 		body = string([]rune(body)[:160]) + "…"
 	}
 
-	return s.notifier.Dispatch(ctx, notify.DispatchRequest{
-		NotificationType: in.Type,
-		RecipientUserIDs: recipients,
-		ScopeKey:         "ch:" + channelID.String(),
-		ActorID:          &actorID,
-		Target: &notify.Target{
-			Type: "channel",
-			ID:   channelID.String(),
-		},
-		Title:    title,
-		Body:     body,
-		DeepLink: fmt.Sprintf("/servers/%s/channels/%s?message_id=%s", serverID.String(), channelID.String(), url.QueryEscape(in.MessageID)),
-		Metadata: map[string]any{
-			"server_id":    serverID.String(),
-			"channel_id":   channelID.String(),
-			"channel_name": channelName,
-			"message_id":   in.MessageID,
-		},
-		DedupKey: fmt.Sprintf("xamt:%s:%s", in.Type, in.MessageID),
-		Priority: "high",
-	})
+	const batchSize = 200
+	for start := 0; start < len(recipients); start += batchSize {
+		end := min(start+batchSize, len(recipients))
+		if err := s.notifier.Dispatch(ctx, notify.DispatchRequest{
+			NotificationType: in.Type,
+			RecipientUserIDs: recipients[start:end],
+			ScopeKey:         "ch:" + channelID.String(),
+			ActorID:          &actorID,
+			Target: &notify.Target{
+				Type: "channel",
+				ID:   channelID.String(),
+			},
+			Title:    title,
+			Body:     body,
+			DeepLink: fmt.Sprintf("/servers/%s/channels/%s?message_id=%s", serverID.String(), channelID.String(), url.QueryEscape(in.MessageID)),
+			Metadata: map[string]any{
+				"server_id":    serverID.String(),
+				"channel_id":   channelID.String(),
+				"channel_name": channelName,
+				"message_id":   in.MessageID,
+			},
+			DedupKey: fmt.Sprintf("xamt:%s:%s", in.Type, in.MessageID),
+			Priority: priority,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

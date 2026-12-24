@@ -10,6 +10,7 @@ const props = defineProps<{
   user: UserProfile | null;
   connectionState: ConnectionState;
   notifyByServer?: Record<string, number>;
+  unreadByServer?: Record<string, number>;
   totalUnread?: number;
 }>();
 
@@ -93,8 +94,16 @@ onBeforeUnmount(() => {
           @click="emit('select', srv.server_id)"
         >
           <span class="mn-text">{{ serverInitial(srv.name) }}</span>
-          <span v-if="(notifyByServer?.[srv.server_id] ?? 0) > 0" class="xamt-server-badge">
-            {{ notifyByServer![srv.server_id] > 99 ? '99+' : notifyByServer![srv.server_id] }}
+          <span
+            v-if="Math.max(notifyByServer?.[srv.server_id] ?? 0, unreadByServer?.[srv.server_id] ?? 0) > 0"
+            class="xamt-server-badge"
+            :class="{ 'is-msg': !(notifyByServer?.[srv.server_id] ?? 0) }"
+          >
+            {{
+              Math.max(notifyByServer?.[srv.server_id] ?? 0, unreadByServer?.[srv.server_id] ?? 0) > 99
+                ? '99+'
+                : Math.max(notifyByServer?.[srv.server_id] ?? 0, unreadByServer?.[srv.server_id] ?? 0)
+            }}
           </span>
         </button>
       </div>
@@ -138,22 +147,25 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Bottom user avatar + mgl-common-ui portaled vertical account menu -->
-    <div class="xamt-rail-account">
-      <div
-        class="mn-select-host xamt-account-menu"
-        data-account-menu
-        data-portal
-        :data-avatar-url="user?.avatar_url || undefined"
-        :data-avatar-initial="userInitial"
-        :label="userLabel"
-      >
-        <select ref="accountSelectRef" aria-label="Account menu" @change="onAccountAction">
-          <option value="" disabled selected>{{ userLabel }}</option>
-          <option value="__status" disabled>{{ statusLabel }}</option>
-          <option value="logout">ᠭᠠᠷᠬᠤ</option>
-        </select>
+    <div class="xamt-rail-account" :title="`${userLabel}${user?.username ? ` (@${user.username})` : ''}`">
+      <div class="xamt-rail-account__avatar-wrap">
+        <div
+          class="mn-select-host xamt-account-menu"
+          data-account-menu
+          data-portal
+          :data-avatar-url="user?.avatar_url || undefined"
+          :data-avatar-initial="userInitial"
+          :label="userLabel"
+        >
+          <select ref="accountSelectRef" aria-label="Account menu" @change="onAccountAction">
+            <option value="" disabled selected>{{ userLabel }}</option>
+            <option value="__status" disabled>{{ statusLabel }}</option>
+            <option value="logout">ᠭᠠᠷᠬᠤ</option>
+          </select>
+        </div>
+        <span class="xamt-rail-account__dot" :class="connectionState" :title="connectionState" />
       </div>
-      <span class="xamt-rail-account__dot" :class="connectionState" :title="connectionState" />
+      <span class="xamt-rail-account__name">{{ userLabel }}</span>
     </div>
   </aside>
 </template>
