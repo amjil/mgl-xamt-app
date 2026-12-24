@@ -140,6 +140,20 @@ export function useXamtWorkspace(
   );
   const activeChannels = computed(() => channelsByServer[activeServerId.value] ?? []);
   const activeMembers = computed(() => membersByServer[activeServerId.value] ?? []);
+  const activeUsersById = computed<Record<string, UserProfile>>(() => {
+    const out: Record<string, UserProfile> = { ...usersById };
+    for (const m of activeMembers.value) {
+      const base = out[m.user_id];
+      out[m.user_id] = {
+        user_id: m.user_id,
+        username: m.username || base?.username || '',
+        display_name: m.nickname || m.display_name || base?.display_name || m.username || '',
+        avatar_url: m.avatar_url || base?.avatar_url || '',
+        status: base?.status || 'active',
+      };
+    }
+    return out;
+  });
   const activeChannel = computed(
     () => activeChannels.value.find((c) => c.channel_id === activeChannelId.value) ?? null,
   );
@@ -410,7 +424,9 @@ export function useXamtWorkspace(
         const matched = members.find(
           (m) =>
             m.user_id !== currentUser.user_id &&
-            (m.display_name === params.replyTo?.author_name || m.username === params.replyTo?.author_name),
+            (m.nickname === params.replyTo?.author_name ||
+              m.display_name === params.replyTo?.author_name ||
+              m.username === params.replyTo?.author_name),
         );
         if (matched) replyRecipients.add(matched.user_id);
       }
@@ -424,7 +440,9 @@ export function useXamtWorkspace(
       const matched = members.find(
         (m) =>
           m.user_id !== currentUser.user_id &&
-          (m.username.toLowerCase() === token || (m.display_name || '').toLowerCase() === token),
+          (m.username.toLowerCase() === token ||
+            (m.display_name || '').toLowerCase() === token ||
+            (m.nickname || '').toLowerCase() === token),
       );
       if (matched && !replyRecipients.has(matched.user_id)) {
         mentionRecipients.add(matched.user_id);
@@ -569,6 +587,17 @@ export function useXamtWorkspace(
     membersByServer[sid] = list.map((m) => (m.user_id === userId ? { ...m, role } : m));
   }
 
+  async function updateMyNickname(nickname: string): Promise<string> {
+    const sid = activeServerId.value;
+    if (!sid) return '';
+    const res = await api.updateMyNickname(sid, nickname);
+    const list = membersByServer[sid] ?? [];
+    membersByServer[sid] = list.map((m) =>
+      m.user_id === currentUser.user_id ? { ...m, nickname: res.nickname } : m,
+    );
+    return res.nickname;
+  }
+
   async function kickMember(userId: string): Promise<void> {
     const sid = activeServerId.value;
     if (!sid) return;
@@ -687,6 +716,7 @@ export function useXamtWorkspace(
     allChannels,
     activeChannels,
     activeMembers,
+    activeUsersById,
     activeChannelId,
     activeChannel,
     activeConversationId,
@@ -716,6 +746,7 @@ export function useXamtWorkspace(
     leaveServer,
     joinServer,
     updateMemberRole,
+    updateMyNickname,
     kickMember,
     createChannel,
     updateChannel,

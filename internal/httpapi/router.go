@@ -93,6 +93,7 @@ func NewRouter(
 		r.Patch("/servers/{server_id}", s.handleUpdateServer)
 		r.Delete("/servers/{server_id}", s.handleArchiveServer)
 		r.Get("/servers/{server_id}/members", s.handleListMembers)
+		r.Patch("/servers/{server_id}/members/me", s.handleUpdateMyNickname)
 		r.Patch("/servers/{server_id}/members/{user_id}", s.handleUpdateMemberRole)
 		r.Delete("/servers/{server_id}/members/{user_id}", s.handleRemoveMember)
 		r.Post("/servers/{server_id}/invites", s.handleCreateInvite)
@@ -206,6 +207,28 @@ func (s *Server) handleListMembers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *Server) handleUpdateMyNickname(w http.ResponseWriter, r *http.Request) {
+	uid, _ := auth.UserIDFromContext(r.Context())
+	serverID, err := uuid.Parse(chi.URLParam(r, "server_id"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid server_id")
+		return
+	}
+	var req struct {
+		Nickname string `json:"nickname"`
+	}
+	if err := decodeJSON(w, r, &req, false); err != nil {
+		writeDecodeErr(w, err)
+		return
+	}
+	nickname, err := s.serverSvc.UpdateMyNickname(r.Context(), uid, serverID, req.Nickname)
+	if err != nil {
+		handleErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"nickname": nickname})
 }
 
 func (s *Server) handleUpdateMemberRole(w http.ResponseWriter, r *http.Request) {

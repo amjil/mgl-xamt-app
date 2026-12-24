@@ -13,6 +13,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   toggleAdmin: [member: ServerMember];
   kick: [member: ServerMember];
+  editNickname: [];
   close: [];
 }>();
 
@@ -22,8 +23,12 @@ function colorFor(id: string): string {
   return PALETTE[h % PALETTE.length];
 }
 
+function displayLabel(m: ServerMember): string {
+  return m.nickname || m.display_name || m.username || 'U';
+}
+
 function initialFor(m: ServerMember): string {
-  return Array.from((m.display_name || m.username || 'U').trim())[0]?.toUpperCase() || 'U';
+  return Array.from(displayLabel(m).trim())[0]?.toUpperCase() || 'U';
 }
 
 function isMongolian(text: string): boolean {
@@ -61,14 +66,31 @@ function canKick(m: ServerMember): boolean {
 
         <span
           class="xamt-member-name"
-          :class="isMongolian(m.display_name || m.username) ? 'mn-text' : 'xamt-member-latin'"
+          :class="isMongolian(displayLabel(m)) ? 'mn-text' : 'xamt-member-latin'"
         >
-          {{ m.display_name || m.username }}
+          {{ displayLabel(m) }}
         </span>
 
         <span v-if="m.role !== 'member'" class="xamt-role-tag" :class="`is-${m.role}`">{{ m.role }}</span>
 
-        <div v-if="(myRole === 'owner' && m.user_id !== currentUserId && m.role !== 'owner') || canKick(m)" class="xamt-member-actions">
+        <div
+          v-if="m.user_id === currentUserId || (myRole === 'owner' && m.role !== 'owner') || canKick(m)"
+          class="xamt-member-actions"
+        >
+          <button
+            v-if="m.user_id === currentUserId"
+            type="button"
+            class="xamt-icon-btn xamt-member-action-btn"
+            :disabled="busy"
+            title="ᠨᠡᠷ᠎ᠡ ᠵᠠᠰᠠᠬᠤ (Edit Server Nickname)"
+            @click="emit('editNickname')"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 20h9" />
+              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+            </svg>
+          </button>
+
           <button
             v-if="myRole === 'owner' && m.user_id !== currentUserId && m.role !== 'owner'"
             type="button"

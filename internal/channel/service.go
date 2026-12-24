@@ -518,10 +518,15 @@ func (s *Service) NotifyMessageEvent(ctx context.Context, actorID, channelID uui
 
 	var actorName string
 	_ = s.db.QueryRow(ctx, `
-		SELECT COALESCE(NULLIF(BTRIM(display_name), ''), username)
-		FROM users
-		WHERE user_id = $1
-	`, actorID).Scan(&actorName)
+		SELECT COALESCE(
+			NULLIF(BTRIM(m.nickname), ''),
+			NULLIF(BTRIM(u.display_name), ''),
+			u.username
+		)
+		FROM users u
+		LEFT JOIN server_members m ON m.server_id = $2 AND m.user_id = u.user_id
+		WHERE u.user_id = $1
+	`, actorID, serverID).Scan(&actorName)
 	actorName = strings.TrimSpace(actorName)
 	if actorName == "" {
 		actorName = "Xamt"

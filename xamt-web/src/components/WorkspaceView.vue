@@ -52,6 +52,7 @@ type ModalKind =
   | ''
   | 'createServer'
   | 'editServer'
+  | 'editNickname'
   | 'joinServer'
   | 'createChannel'
   | 'editChannel'
@@ -213,10 +214,8 @@ watch(
 );
 
 function resolveAuthorName(userId: string): string {
-  const cached = ws.usersById[userId];
-  if (cached) return cached.display_name || cached.username || userId.slice(0, 8);
-  const member = ws.activeMembers.value.find((m) => m.user_id === userId);
-  if (member) return member.display_name || member.username || userId.slice(0, 8);
+  const active = ws.activeUsersById.value[userId];
+  if (active) return active.display_name || active.username || userId.slice(0, 8);
   if (userId === props.user.user_id) {
     return props.user.display_name || props.user.username || 'Me';
   }
@@ -518,6 +517,17 @@ function openEditServerModal(): void {
   modalMode.value = 'editServer';
 }
 
+function openEditNicknameModal(): void {
+  if (!ws.activeServer.value) return;
+  composerRef.value?.hideKeyboard();
+  closeFloatingPanels();
+  const me = ws.activeMembers.value.find((m) => m.user_id === props.user.user_id);
+  primaryField.value = me?.nickname || '';
+  secondaryField.value = '';
+  modalError.value = '';
+  modalMode.value = 'editNickname';
+}
+
 function openEditChannelModal(ch?: XamtChannel | null): void {
   const target = ch ?? ws.activeChannel.value;
   if (!target) return;
@@ -605,15 +615,19 @@ function onAsciiKeydown(e: KeyboardEvent): void {
 }
 
 async function submitModal(): Promise<void> {
+  const mode = modalMode.value;
   const val = primaryField.value.trim();
-  if (!val || modalBusy.value) return;
+  if (modalBusy.value || (!val && mode !== 'editNickname')) return;
   composerRef.value?.hideKeyboard();
 
-  const mode = modalMode.value;
   modalBusy.value = true;
   modalError.value = '';
   try {
-    if (mode === 'createServer') {
+    if (mode === 'editNickname') {
+      await ws.updateMyNickname(val);
+      if (modalMode.value === 'editNickname') modalMode.value = '';
+      showToast(val ? 'Nickname updated' : 'Nickname reset to default');
+    } else if (mode === 'createServer') {
       await ws.createServer(val, secondaryField.value.trim());
       if (modalMode.value === 'createServer') modalMode.value = '';
     } else if (mode === 'editServer' && ws.activeServer.value) {
@@ -817,6 +831,7 @@ function isMongolianModal(mode: ModalKind): boolean {
   return (
     mode === 'createServer' ||
     mode === 'editServer' ||
+    mode === 'editNickname' ||
     mode === 'createChannel' ||
     mode === 'editChannel'
   );
@@ -954,6 +969,7 @@ function isMongolianModal(mode: ModalKind): boolean {
         @create-channel="openModal('createChannel')"
         @edit-channel="openEditChannelModal"
         @edit-server="openEditServerModal"
+        @edit-nickname="openEditNicknameModal"
         @leave-server="handleLeaveServer"
         @create-invite="handleCreateInvite"
         @manage-integrations="openIntegrationsModal"
@@ -1037,7 +1053,7 @@ function isMongolianModal(mode: ModalKind): boolean {
           :channel="ws.activeChannel.value"
           :messages="ws.displayedMessages.value"
           :reactions-by-msg="ws.reactionsByMsg"
-          :users-by-id="ws.usersById"
+          :users-by-id="ws.activeUsersById.value"
           :current-user-id="user.user_id"
           :highlighted-message-id="highlightedMessageId"
           :jump-active="Boolean(ws.activeJumpView.value)"
@@ -1079,6 +1095,7 @@ function isMongolianModal(mode: ModalKind): boolean {
         :busy="memberBusy"
         @toggle-admin="handleToggleAdmin"
         @kick="handleKickMember"
+        @edit-nickname="openEditNicknameModal"
         @close="showMembers = false"
       />
     </template>
@@ -1200,6 +1217,7 @@ function isMongolianModal(mode: ModalKind): boolean {
             {{
               modalMode === 'createServer' ? 'ᠰᠧᠷᠸᠧᠷ ᠦᠦᠰᠬᠡᠬᠦ' :
               modalMode === 'editServer' ? 'ᠰᠧᠷᠸᠧᠷ ᠲᠣᠬᠢᠷᠠᠭᠤᠯᠬᠤ' :
+              modalMode === 'editNickname' ? 'ᠨᠡᠷ᠎ᠡ ᠵᠠᠰᠠᠬᠤ' :
               modalMode === 'joinServer' ? 'ᠤᠷᠢᠯᠭ᠎ᠠ ᠪᠠᠷ ᠣᠷᠣᠬᠤ' :
               modalMode === 'createChannel' ? 'ᠰᠤᠪᠠᠭ ᠦᠦᠰᠬᠡᠬᠦ' :
               modalMode === 'editChannel' ? 'ᠰᠤᠪᠠᠭ ᠲᠣᠬᠢᠷᠠᠭᠤᠯᠬᠤ' :
@@ -1221,12 +1239,12 @@ function isMongolianModal(mode: ModalKind): boolean {
                 v-model="primaryField"
                 :disabled="modalBusy"
                 :autofocus="true"
-                placeholder="ᠨᠡᠷ᠎ᠡ ᠪᠢᠴᠢᠬᠦ…"
+                :placeholder="modalMode === 'editNickname' ? (user.display_name || user.username) : 'ᠨᠡᠷ᠎ᠡ ᠪᠢᠴᠢᠬᠦ…'"
                 @submit="submitModal"
               />
             </div>
 
-            <div class="xamt-vform-col">
+            <div v-if="modalMode !== 'editNickname'" class="xamt-vform-col">
               <label class="xamt-vform-label mn-text">
                 {{ modalMode === 'createChannel' || modalMode === 'editChannel' ? 'ᠰᠡᠳᠦᠪ' : 'ᠲᠠᠢᠯᠪᠤᠷᠢ' }}
               </label>
@@ -1248,7 +1266,7 @@ function isMongolianModal(mode: ModalKind): boolean {
             <button
               type="submit"
               class="xamt-sheet-btn primary mn-text"
-              :disabled="modalBusy || !primaryField.trim()"
+              :disabled="modalBusy || (modalMode !== 'editNickname' && !primaryField.trim())"
             >
               ᠬᠠᠳᠠᠭᠠᠯᠠᠬᠤ
             </button>

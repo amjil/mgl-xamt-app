@@ -76,6 +76,7 @@ export interface ServerMember {
   user_id: string
   username: string
   display_name: string
+  nickname?: string
   avatar_url: string
   role: "owner" | "admin" | "member"
   joined_at: string
@@ -154,6 +155,12 @@ export class XamtApiClient {
 
   updateMemberRole(serverId: string, userId: string, role: "admin" | "member"): Promise<void> {
     return this.request<void>("PATCH", `/api/v1/servers/${serverId}/members/${userId}`, { role })
+  }
+
+  updateMyNickname(serverId: string, nickname: string): Promise<{ nickname: string }> {
+    return this.request<{ nickname: string }>("PATCH", `/api/v1/servers/${serverId}/members/me`, {
+      nickname,
+    })
   }
 
   removeMember(serverId: string, userId: string): Promise<void> {

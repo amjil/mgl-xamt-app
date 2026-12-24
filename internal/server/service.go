@@ -37,6 +37,7 @@ type Member struct {
 	UserID      uuid.UUID `json:"user_id"`
 	Username    string    `json:"username"`
 	DisplayName string    `json:"display_name"`
+	Nickname    string    `json:"nickname"`
 	AvatarURL   string    `json:"avatar_url"`
 	Role        string    `json:"role"`
 	JoinedAt    time.Time `json:"joined_at"`
@@ -148,7 +149,7 @@ func (s *Service) ListMembers(ctx context.Context, actorID, serverID uuid.UUID) 
 	}
 
 	rows, err := s.db.Query(ctx, `
-		SELECT u.user_id, u.username, u.display_name, u.avatar_url, m.role, m.joined_at
+		SELECT u.user_id, u.username, u.display_name, m.nickname, u.avatar_url, m.role, m.joined_at
 		FROM server_members m
 		JOIN users u ON u.user_id = m.user_id
 		WHERE m.server_id = $1
@@ -162,12 +163,38 @@ func (s *Service) ListMembers(ctx context.Context, actorID, serverID uuid.UUID) 
 	out := make([]Member, 0)
 	for rows.Next() {
 		var m Member
-		if err := rows.Scan(&m.UserID, &m.Username, &m.DisplayName, &m.AvatarURL, &m.Role, &m.JoinedAt); err != nil {
+		if err := rows.Scan(&m.UserID, &m.Username, &m.DisplayName, &m.Nickname, &m.AvatarURL, &m.Role, &m.JoinedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
 	}
 	return out, rows.Err()
+}
+
+// UpdateMyNickname updates the caller's per-server display nickname.
+// An empty string clears the nickname and falls back to the user's global display_name.
+func (s *Service) UpdateMyNickname(ctx context.Context, userID, serverID uuid.UUID, nickname string) (string, error) {
+	if _, err := s.requireRole(ctx, userID, serverID, "member"); err != nil {
+		return "", err
+	}
+
+	nickname = strings.TrimSpace(nickname)
+	if len([]rune(nickname)) > 64 {
+		return "", ErrInvalidInput
+	}
+
+	tag, err := s.db.Exec(ctx, `
+		UPDATE server_members
+		SET nickname = $3
+		WHERE server_id = $1 AND user_id = $2
+	`, serverID, userID, nickname)
+	if err != nil {
+		return "", err
+	}
+	if tag.RowsAffected() == 0 {
+		return "", ErrForbidden
+	}
+	return nickname, nil
 }
 
 func (s *Service) CreateInvite(ctx context.Context, actorID, serverID uuid.UUID, maxUses int, ttl time.Duration) (*Invite, error) {
