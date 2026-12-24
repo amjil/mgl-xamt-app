@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import type { ReplyRef } from '../api/xamt';
 import { useRichComposer } from '../composables/useRichComposer';
 import MobileImeBar from './MobileImeBar.vue';
@@ -38,6 +38,8 @@ const pendingItems = ref<PendingAttachment[]>([]);
 const showFormatBar = ref(false);
 const sending = ref(false);
 const dragOver = ref(false);
+// 移动端/窄屏默认收起，释放完整聊天阅读宽度（桌面宽屏由 CSS 保持展开）
+const collapsed = ref(true);
 
 function addFiles(incoming: File[]): void {
   const remain = Math.max(0, 5 - pendingItems.value.length);
@@ -83,6 +85,23 @@ const {
   onPasteFiles: addFiles,
 });
 
+const hasDraft = computed(
+  () => hasContent.value || pendingItems.value.length > 0 || Boolean(props.replyTo),
+);
+
+function collapse(): void {
+  hideKeyboard();
+  collapsed.value = true;
+}
+
+async function expand(shouldFocus = true): Promise<void> {
+  collapsed.value = false;
+  if (shouldFocus && !props.disabled) {
+    await nextTick();
+    focus();
+  }
+}
+
 watch(
   () => props.disabled,
   (val) => setDisabled(val),
@@ -92,7 +111,7 @@ watch(
 watch(
   () => props.replyTo,
   (val) => {
-    if (val) focus();
+    if (val) void expand(true);
   },
 );
 
@@ -138,7 +157,7 @@ onBeforeUnmount(() => {
   clearPending();
 });
 
-defineExpose({ hideKeyboard, focus, addFiles });
+defineExpose({ hideKeyboard, focus, addFiles, expand, collapse });
 </script>
 
 <template>
@@ -146,6 +165,7 @@ defineExpose({ hideKeyboard, focus, addFiles });
     class="xamt-composer"
     :class="{
       'is-mobile-rail': isMobileProfile,
+      'is-collapsed': collapsed,
       'has-format-bar': showFormatBar,
       'has-reply': Boolean(replyTo),
       'has-pending': pendingItems.length > 0,
@@ -194,6 +214,20 @@ defineExpose({ hideKeyboard, focus, addFiles });
     </div>
 
     <div class="xamt-composer-col">
+      <!-- 移动端/窄屏收起按钮 -->
+      <button
+        type="button"
+        class="xamt-composer-collapse-btn"
+        aria-label="Collapse composer"
+        title="ᠬᠤᠷᠢᠶᠠᠬᠤ (Collapse)"
+        @click="collapse"
+      >
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="13 17 18 12 13 7" />
+          <polyline points="6 17 11 12 6 7" />
+        </svg>
+      </button>
+
       <div class="xamt-composer-shell">
         <div class="xamt-composer-box xamt-rich-host-wrap">
           <span v-if="!hasContent" class="xamt-composer-placeholder mn-text" aria-hidden="true">
@@ -270,10 +304,26 @@ defineExpose({ hideKeyboard, focus, addFiles });
     </div>
 
     <MobileImeBar
-      :visible="isMobileProfile && useBuiltinIme && keyboardVisible"
+      :visible="!collapsed && isMobileProfile && useBuiltinIme && keyboardVisible"
       :use-builtin-ime="useBuiltinIme"
       @toggle-ime="toggleBuiltinIme"
       @close="hideKeyboard"
     />
   </section>
+
+  <!-- 移动端/窄屏收起态悬浮展开按钮 -->
+  <button
+    v-if="!disabled && collapsed"
+    type="button"
+    class="xamt-composer-fab"
+    aria-label="Open composer"
+    title="ᠪᠢᠴᠢᠬᠦ (Write message)"
+    @click="expand(true)"
+  >
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+    </svg>
+    <span v-if="hasDraft" class="xamt-composer-fab__dot" aria-hidden="true" />
+  </button>
 </template>
