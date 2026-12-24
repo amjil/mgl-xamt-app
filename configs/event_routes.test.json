@@ -1,13 +1,31 @@
 {
   "routes": [
     {
-      "name": "content_review_notice",
+      "name": "nomio_review",
+      "label": "ᠨᠣᠮᠢᠣ ᠬᠢᠨᠠᠯᠲᠠ",
       "stream": "MGL_NOMIO",
-      "subjects": ["mgl.nomio.review.requested"],
+      "subjects": [
+        "mgl.nomio.review.requested",
+        "mgl.nomio.review.updated",
+        "mgl.nomio.review.completed"
+      ],
       "title_field": "title",
-      "body_template": "ᠰᠢᠨ᠎ᠡ ᠥᠭᠦᠯᠡᠯ ᠰᠢᠯᠭᠠᠬᠤ ᠬᠦᠰᠡᠯᠲᠡ ᠢᠷᠡᠪᠡ᠃",
+      "body_template": "{{ summary }}",
       "link_field": "review_url",
       "link_label": "ᠰᠢᠯᠭᠠᠬᠤ ᠨᠢᠭᠤᠷ ᠨᠡᠭᠡᠭᠡᠬᠦ"
+    },
+    {
+      "name": "nomio_report",
+      "label": "ᠨᠣᠮᠢᠣ ᠮᠡᠳᠡᠭᠦᠯᠦᠯ",
+      "stream": "MGL_NOMIO",
+      "subjects": [
+        "mgl.nomio.report.created",
+        "mgl.nomio.report.updated"
+      ],
+      "title_field": "target_title",
+      "body_template": "{{ summary }}",
+      "link_field": "admin_url",
+      "link_label": "ᠬᠢᠨᠠᠬᠤ"
     }
   ]
 }
