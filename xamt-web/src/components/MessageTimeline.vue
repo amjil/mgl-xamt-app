@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { UIMessage } from '@mgl-messaging';
 import type { ReactionsMap, ReplyRef, UserProfile, XamtChannel } from '../api/xamt';
 import MessageColumn from './MessageColumn.vue';
@@ -38,6 +38,8 @@ const selectedMsgId = ref('');
 const highlightedMsgId = ref('');
 const isAwayFromLatest = ref(false);
 const pendingNewCount = ref(0);
+const nowMs = ref(Date.now());
+let recallClockTimer = 0;
 
 let loadingOlder = false;
 let hasMore = true;
@@ -60,26 +62,55 @@ function formatDayLabel(key: string): string {
   return key;
 }
 
-const timelineEntries = computed(() =>
-  props.messages.map((msg, idx) => {
-    const prev = idx > 0 ? props.messages[idx - 1] : null;
+interface TimelineEntry {
+  msg: UIMessage;
+  grouped: boolean;
+}
+
+interface DayGroup {
+  key: string;
+  dateLabel: string;
+  entries: TimelineEntry[];
+}
+
+const dayGroups = computed<DayGroup[]>(() => {
+  const groups: DayGroup[] = [];
+  const seenKeys = new Map<string, number>();
+  let prevMsg: UIMessage | null = null;
+  let prevDay = '';
+
+  for (const msg of props.messages) {
     const curDay = dayKey(msg.created_at);
-    const prevDay = prev ? dayKey(prev.created_at) : '';
-    const dateDivider = curDay && curDay !== prevDay ? formatDayLabel(curDay) : '';
+    const isNewDay = groups.length === 0 || (curDay !== '' && curDay !== prevDay);
+
+    if (isNewDay) {
+      const baseKey = curDay || `msg:${msg.message_id}`;
+      const count = seenKeys.get(baseKey) ?? 0;
+      seenKeys.set(baseKey, count + 1);
+      groups.push({
+        key: count === 0 ? baseKey : `${baseKey}#${count}`,
+        dateLabel: curDay ? formatDayLabel(curDay) : '',
+        entries: [],
+      });
+    }
 
     const grouped =
-      !dateDivider &&
-      Boolean(prev) &&
-      prev!.sender_id === msg.sender_id &&
-      prev!.message_type !== 'notice' &&
+      !isNewDay &&
+      Boolean(prevMsg) &&
+      prevMsg!.sender_id === msg.sender_id &&
+      prevMsg!.message_type !== 'notice' &&
       msg.message_type !== 'notice' &&
-      !prev!.deleted_at &&
+      !prevMsg!.deleted_at &&
       !msg.deleted_at &&
-      Math.abs(Date.parse(msg.created_at) - Date.parse(prev!.created_at)) <= GROUP_WINDOW_MS;
+      Math.abs(Date.parse(msg.created_at) - Date.parse(prevMsg!.created_at)) <= GROUP_WINDOW_MS;
 
-    return { msg, grouped, dateDivider };
-  }),
-);
+    groups[groups.length - 1].entries.push({ msg, grouped });
+    prevMsg = msg;
+    if (curDay) prevDay = curDay;
+  }
+
+  return groups;
+});
 
 function scrollToLatest(smooth = false): void {
   const el = surfaceRef.value;
@@ -216,8 +247,16 @@ watch(
   },
 );
 
+onMounted(() => {
+  nowMs.value = Date.now();
+  recallClockTimer = window.setInterval(() => {
+    nowMs.value = Date.now();
+  }, 1000);
+});
+
 onBeforeUnmount(() => {
   window.clearTimeout(highlightTimer);
+  window.clearInterval(recallClockTimer);
 });
 </script>
 
@@ -245,12 +284,18 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
-        <template v-for="{ msg, grouped, dateDivider } in timelineEntries" :key="msg.message_id">
-          <div v-if="dateDivider" class="xamt-date-divider" role="separator">
-            <span class="xamt-date-pill mn-text">{{ dateDivider }}</span>
+        <section
+          v-for="group in dayGroups"
+          :key="group.key"
+          class="xamt-day-group"
+        >
+          <div v-if="group.dateLabel" class="xamt-date-divider" role="separator">
+            <span class="xamt-date-pill mn-text">{{ group.dateLabel }}</span>
           </div>
 
           <MessageColumn
+            v-for="{ msg, grouped } in group.entries"
+            :key="msg.message_id"
             :message="msg"
             :author="usersById[msg.sender_id]"
             :reactions="reactionsByMsg[msg.message_id]"
@@ -259,6 +304,7 @@ onBeforeUnmount(() => {
             :grouped="grouped"
             :selected="selectedMsgId === msg.message_id"
             :highlighted="highlightedMsgId === msg.message_id || highlightedMessageId === msg.message_id"
+            :now-ms="nowMs"
             :resolve-attachment-u-r-l="resolveAttachmentURL"
             @select="toggleSelectMessage"
             @reply="emit('reply', $event)"
@@ -269,7 +315,7 @@ onBeforeUnmount(() => {
             @recall="emit('recall', $event)"
             @open-lightbox="emit('openLightbox', $event)"
           />
-        </template>
+        </section>
       </div>
     </main>
 

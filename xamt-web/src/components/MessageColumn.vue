@@ -4,6 +4,7 @@ import { wrapEmoji } from 'mgl-common-ui';
 import type { UIMessage } from '@mgl-messaging';
 import type { ReactionsMap, ReplyRef, UserProfile } from '../api/xamt';
 import { renderSafeRichHtml } from '../utils/richHtml';
+import { isRecallWindowOpen } from '../utils/recallWindow';
 
 const AVATAR_PALETTE = ['#2563eb', '#4f46e5', '#0284c7', '#7c3aed', '#0d9488', '#3b82f6'];
 const QUICK_EMOJIS = ['👍', '❤️', '😂', '🎉'];
@@ -18,6 +19,7 @@ const props = defineProps<{
   grouped: boolean;
   selected: boolean;
   highlighted: boolean;
+  nowMs: number;
   resolveAttachmentURL: (msgId: string, attId: string, variant?: 'medium' | 'thumbnail') => Promise<string>;
 }>();
 
@@ -138,6 +140,9 @@ const reactionEntries = computed(() => {
 
 const showHeader = computed(() => !props.grouped || isNotice.value || Boolean(replyRef.value));
 const canAct = computed(() => !isRecalled.value && props.message.delivery_status === 'sent' && !isNotice.value);
+const canRecall = computed(
+  () => props.isMine && isRecallWindowOpen(props.message.created_at, props.nowMs),
+);
 
 function galleryCountAttr(total: number): string {
   return total > 8 ? 'overflow' : String(Math.max(1, total));
@@ -272,7 +277,7 @@ async function downloadFile(attId?: string): Promise<void> {
       </button>
 
       <button
-        v-if="isMine"
+        v-if="canRecall"
         type="button"
         class="xamt-icon-btn danger"
         style="min-width: 1.7rem; height: 1.7rem;"

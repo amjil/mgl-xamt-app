@@ -16,6 +16,11 @@ import type {
 import type { NotificationItem } from '../api/notifications';
 import type { MessageSearchHit } from '@mgl-messaging';
 import { copyText } from '../utils/clipboard';
+import {
+  isRecallWindowExpiredError,
+  isRecallWindowOpen,
+  RECALL_WINDOW_EXPIRED_MESSAGE,
+} from '../utils/recallWindow';
 import ServerRail from './ServerRail.vue';
 import ChannelRail from './ChannelRail.vue';
 import MessageTimeline from './MessageTimeline.vue';
@@ -745,9 +750,18 @@ async function handleToggleReaction(payload: { messageId: string; emoji: string 
 }
 
 async function handleRecall(msgId: string): Promise<void> {
+  const msg = ws.displayedMessages.value.find((item) => item.message_id === msgId);
+  if (msg && !isRecallWindowOpen(msg.created_at)) {
+    showToast(RECALL_WINDOW_EXPIRED_MESSAGE, 'error');
+    return;
+  }
   try {
     await ws.messaging.client.recallMessage(msgId);
   } catch (err) {
+    if (isRecallWindowExpiredError(err)) {
+      showToast(RECALL_WINDOW_EXPIRED_MESSAGE, 'error');
+      return;
+    }
     showError(err);
   }
 }

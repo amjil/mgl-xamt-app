@@ -259,11 +259,18 @@ func (s *Service) JoinByInvite(ctx context.Context, userID uuid.UUID, code strin
 	}
 
 	// Sync membership into every channel conversation outside the DB transaction.
+	var syncErr error
 	for _, convID := range convIDs {
 		if err := s.msgCli.AddMembers(ctx, convID, createdBy, []uuid.UUID{userID}); err != nil {
 			s.logger.Warn("failed to sync joined member to messaging channel",
 				"server_id", serverID, "conversation_id", convID, "user_id", userID, "error", err)
+			if syncErr == nil {
+				syncErr = err
+			}
 		}
+	}
+	if syncErr != nil {
+		return uuid.Nil, syncErr
 	}
 	return serverID, nil
 }

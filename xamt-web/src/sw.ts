@@ -28,7 +28,12 @@ interface PushPayload {
 
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
+void self.skipWaiting();
 clientsClaim();
+
+function isSameOrigin(url: URL): boolean {
+  return url.origin === self.location.origin;
+}
 
 // SPA navigation fallback (never intercept API, OAuth callbacks, WebSocket, or storage proxy)
 registerRoute(
@@ -44,9 +49,12 @@ registerRoute(
   }),
 );
 
-// Public images without ?grant=
+// Public images without ?grant= (same-origin only)
 registerRoute(
-  ({ url }) => url.pathname.startsWith('/api/v1/images/') && !url.searchParams.has('grant'),
+  ({ url }) =>
+    isSameOrigin(url) &&
+    url.pathname.startsWith('/api/v1/images/') &&
+    !url.searchParams.has('grant'),
   new StaleWhileRevalidate({
     cacheName: 'xamt-public-images',
     plugins: [
@@ -56,18 +64,20 @@ registerRoute(
   }),
 );
 
-// Never cache authenticated API, private ?grant= chat attachments, OAuth, or SSE streams
+// Same-origin authenticated API / OAuth only. Cross-origin notification,
+// messaging, and storage requests — especially SSE — must bypass the SW.
 registerRoute(
   ({ url }) =>
-    url.pathname.startsWith('/api/') ||
-    url.pathname.startsWith('/auth/') ||
-    url.pathname.startsWith('/oauth/'),
+    isSameOrigin(url) &&
+    (url.pathname.startsWith('/api/') ||
+      url.pathname.startsWith('/auth/') ||
+      url.pathname.startsWith('/oauth/')),
   new NetworkOnly(),
 );
 
 // Traditional Mongolian fonts (OyunQaganTig)
 registerRoute(
-  ({ url }) => /\.(?:woff2?|ttf|otf)$/i.test(url.pathname),
+  ({ url }) => isSameOrigin(url) && /\.(?:woff2?|ttf|otf)$/i.test(url.pathname),
   new CacheFirst({
     cacheName: 'xamt-fonts',
     plugins: [

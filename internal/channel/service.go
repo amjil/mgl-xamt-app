@@ -102,7 +102,11 @@ func (s *Service) ListByServer(ctx context.Context, actorID, serverID uuid.UUID)
 		}
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	s.ensureMessagingMembership(ctx, actorID, out)
+	return out, nil
 }
 
 func (s *Service) Create(ctx context.Context, actorID, serverID uuid.UUID, name, topic string) (*Channel, error) {
@@ -376,7 +380,35 @@ func (s *Service) ListMyChannels(ctx context.Context, userID uuid.UUID) ([]Chann
 		}
 		out = append(out, item)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	channels := make([]Channel, 0, len(out))
+	for _, item := range out {
+		channels = append(channels, Channel{
+			ChannelID:               item.ChannelID,
+			ServerID:                item.ServerID,
+			MessagingConversationID: item.MessagingConversationID,
+			Name:                    item.Name,
+		})
+	}
+	s.ensureMessagingMembership(ctx, userID, channels)
+	return out, nil
+}
+
+// ensureMessagingMembership best-effort repairs channel conversation membership
+// for a server member. Messaging rejects message reads with 403 when the user
+// is missing from conversation_members.
+func (s *Service) ensureMessagingMembership(ctx context.Context, userID uuid.UUID, channels []Channel) {
+	if s.msgCli == nil || userID == uuid.Nil {
+		return
+	}
+	for _, ch := range channels {
+		if ch.MessagingConversationID == uuid.Nil {
+			continue
+		}
+		_ = s.msgCli.AddMembers(ctx, ch.MessagingConversationID, userID, []uuid.UUID{userID})
+	}
 }
 
 const maxNotifyRecipients = 50
