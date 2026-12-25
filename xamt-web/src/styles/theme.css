@@ -1222,18 +1222,54 @@ body,
 }
 
 .xamt-notice-badge {
-  writing-mode: horizontal-tb;
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: sideways;
   display: inline-flex;
   align-items: center;
-  padding: 0.12rem 0.45rem;
+  justify-content: center;
+  padding: 0.45rem 0.16rem;
   border-radius: 999px;
   background: rgba(79, 70, 229, 0.12);
   color: var(--mn-indigo);
   font-family: var(--mn-font-ui);
   font-size: 10px;
   font-weight: 700;
+  line-height: 1;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* Report / alert notice card variant (mgl.nomio.report.*) */
+.xamt-msg-item.is-notice.is-notice-alert {
+  background: linear-gradient(160deg, #fff5f5, #fef2f2);
+  border-color: rgba(220, 38, 38, 0.26);
+  border-left-color: var(--mn-danger);
+}
+
+.xamt-msg-item.is-notice.is-notice-alert:hover {
+  background: linear-gradient(160deg, #fee2e2, #fef2f2);
+  border-left-color: #b91c1c;
+}
+
+.xamt-notice-icon.is-alert {
+  background: linear-gradient(135deg, #fee2e2, #ffedd5);
+  color: var(--mn-danger);
+}
+
+.xamt-msg-item.is-notice-alert .xamt-notice-badge {
+  background: rgba(220, 38, 38, 0.12);
+  color: var(--mn-danger);
+}
+
+.xamt-msg-item.is-notice-alert .xamt-notice-link {
+  background: var(--mn-danger);
+  box-shadow: 0 4px 12px rgba(220, 38, 38, 0.24);
+}
+
+.xamt-msg-item.is-notice-alert .xamt-notice-link:hover {
+  background: #b91c1c;
 }
 
 .xamt-notice-title {

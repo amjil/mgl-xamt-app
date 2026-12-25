@@ -28,7 +28,6 @@ interface PushPayload {
 
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
-void self.skipWaiting();
 clientsClaim();
 
 function isSameOrigin(url: URL): boolean {
@@ -41,6 +40,7 @@ registerRoute(
     denylist: [
       /^\/api\//,
       /^\/auth\//,
+      /^\/oauth\//,
       /^\/health$/,
       /^\/ready$/,
       /^\/storage\//,

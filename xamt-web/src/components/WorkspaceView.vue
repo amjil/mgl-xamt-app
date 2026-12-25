@@ -449,14 +449,25 @@ function onGlobalKeydown(e: KeyboardEvent): void {
 onMounted(async () => {
   window.addEventListener('keydown', onGlobalKeydown);
   const initialDeepLink = window.location.pathname + window.location.search;
-  const initialInvite = new URLSearchParams(window.location.search).get('invite')?.trim() || '';
+  const initialMatch = window.location.pathname.match(
+    /^\/servers\/([0-9a-f-]{36})\/channels\/([0-9a-f-]{36})$/i,
+  );
+  const initialMessageId =
+    new URLSearchParams(window.location.search).get('message_id')?.trim() || '';
+  const initialInvite =
+    new URLSearchParams(window.location.search).get('invite')?.trim() || '';
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', onServiceWorkerMessage);
   }
   try {
-    await ws.boot();
-    await navigateByPath(initialDeepLink);
-    // Auto-open join modal when landing from a shared ?invite=CODE URL.
+    await ws.boot(
+      initialMatch
+        ? { serverId: initialMatch[1], channelId: initialMatch[2] }
+        : undefined,
+    );
+    if (initialMatch && initialMessageId) {
+      await navigateByPath(initialDeepLink);
+    }
     if (initialInvite) {
       primaryField.value = initialInvite.toUpperCase();
       modalError.value = '';

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { onMounted } from 'vue';
 import { useAuth } from './composables/useAuth';
+import { usePwa } from './composables/usePwa';
 import WorkspaceView from './components/WorkspaceView.vue';
 
 const auth = useAuth();
+usePwa();
 
 onMounted(() => {
   void auth.init();

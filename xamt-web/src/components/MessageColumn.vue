@@ -38,6 +38,15 @@ const thumbUrls = reactive<Record<string, string>>({});
 const expanded = ref(false);
 
 const isNotice = computed(() => props.message.message_type === 'notice');
+const noticeEventType = computed(() => {
+  const raw = props.message.content?.event_type;
+  return typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+});
+const isAlertNotice = computed(
+  () =>
+    isNotice.value &&
+    (noticeEventType.value.includes('.report.') || noticeEventType.value.endsWith('.report')),
+);
 const isRecalled = computed(() => Boolean(props.message.deleted_at));
 
 const authorLabel = computed(() => {
@@ -227,6 +236,7 @@ async function downloadFile(attId?: string): Promise<void> {
     :class="{
       'is-mine': isMine && !isNotice,
       'is-notice': isNotice,
+      'is-notice-alert': isAlertNotice,
       'is-grouped': !showHeader,
       'is-selected': selected,
       'is-highlighted': highlighted,
@@ -294,7 +304,9 @@ async function downloadFile(attId?: string): Promise<void> {
 
     <!-- Top avatar slot (same footprint spacer on grouped messages for crisp top alignment) -->
     <div class="xamt-msg-head-slot">
-      <div v-if="isNotice" class="xamt-notice-icon">⚡</div>
+      <div v-if="isNotice" class="xamt-notice-icon" :class="{ 'is-alert': isAlertNotice }">
+        {{ isAlertNotice ? '⚑' : '⚡' }}
+      </div>
       <div v-else-if="showHeader" class="xamt-avatar xamt-avatar--msg" :style="{ background: avatarColor }">
         {{ authorInitial }}
       </div>

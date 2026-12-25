@@ -13,7 +13,9 @@
       "title_field": "title",
       "body_template": "{{ summary }}",
       "link_field": "review_url",
-      "link_label": "ᠰᠢᠯᠭᠠᠬᠤ ᠨᠢᠭᠤᠷ ᠨᠡᠭᠡᠭᠡᠬᠦ"
+      "link_label": "ᠰᠢᠯᠭᠠᠬᠤ ᠨᠢᠭᠤᠷ ᠨᠡᠭᠡᠭᠡᠬᠦ",
+      "notify_members": true,
+      "notification_type": "channel.notice"
     },
     {
       "name": "nomio_report",
@@ -27,7 +29,9 @@
       "title_field": "target_title",
       "body_template": "{{ summary }}",
       "link_field": "admin_url",
-      "link_label": "ᠬᠢᠨᠠᠬᠤ"
+      "link_label": "ᠬᠢᠨᠠᠬᠤ",
+      "notify_members": true,
+      "notification_type": "channel.notice"
     }
   ]
 }

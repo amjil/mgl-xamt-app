@@ -37,6 +37,33 @@ function loadReadCursors(userId: string): Record<string, string> {
   }
 }
 
+function lastLocationKey(userId: string): string {
+  return `xamt_last_location:${userId}`;
+}
+
+function loadLastLocation(userId: string): { serverId: string; channelId: string } {
+  try {
+    const raw = localStorage.getItem(lastLocationKey(userId));
+    if (!raw) return { serverId: '', channelId: '' };
+    const parsed = JSON.parse(raw) as { serverId?: string; channelId?: string };
+    return {
+      serverId: parsed.serverId || '',
+      channelId: parsed.channelId || '',
+    };
+  } catch {
+    return { serverId: '', channelId: '' };
+  }
+}
+
+function saveLastLocation(userId: string, serverId: string, channelId: string): void {
+  if (!serverId || !channelId) return;
+  try {
+    localStorage.setItem(lastLocationKey(userId), JSON.stringify({ serverId, channelId }));
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
 export function useXamtWorkspace(
   getToken: () => Promise<string>,
   currentUser: UserProfile,
@@ -479,20 +506,38 @@ export function useXamtWorkspace(
     }).catch(() => {});
   }
 
-  async function boot(): Promise<void> {
-    await messaging.start();
-    await loadServers();
-    await refreshChannelIndex();
+  watch(
+    () => [activeServerId.value, activeChannelId.value] as const,
+    ([sid, cid]) => {
+      if (sid && cid) saveLastLocation(currentUser.user_id, sid, cid);
+    },
+  );
+
+  async function boot(initial?: { serverId?: string; channelId?: string }): Promise<void> {
+    const saved = loadLastLocation(currentUser.user_id);
+    const targetServerId = initial?.serverId || saved.serverId;
+    const targetChannelId = initial?.channelId || saved.channelId;
+
+    await Promise.all([
+      messaging.start(),
+      loadServers(targetServerId, targetChannelId),
+      refreshChannelIndex(),
+    ]);
   }
 
-  async function loadServers(): Promise<void> {
+  async function loadServers(preferredServerId = '', preferredChannelId = ''): Promise<void> {
     servers.value = await api.listServers();
     if (!activeServerId.value && servers.value.length > 0) {
-      await selectServer(servers.value[0].server_id);
+      const target =
+        servers.value.find((s) => s.server_id === preferredServerId) ?? servers.value[0];
+      await selectServer(
+        target.server_id,
+        target.server_id === preferredServerId ? preferredChannelId : '',
+      );
     }
   }
 
-  async function selectServer(serverId: string): Promise<void> {
+  async function selectServer(serverId: string, preferredChannelId = ''): Promise<void> {
     const seq = ++serverSelectSeq;
     activeServerId.value = serverId;
 
@@ -515,7 +560,9 @@ export function useXamtWorkspace(
     if (seq !== serverSelectSeq) return;
 
     if (list.length > 0) {
-      await selectChannel(list[0].channel_id);
+      const target =
+        list.find((c) => c.channel_id === preferredChannelId) ?? list[0];
+      await selectChannel(target.channel_id);
     } else {
       activeChannelId.value = '';
     }

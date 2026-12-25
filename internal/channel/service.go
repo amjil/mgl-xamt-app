@@ -400,16 +400,26 @@ func (s *Service) ListMyChannels(ctx context.Context, userID uuid.UUID) ([]Chann
 // ensureMessagingMembership best-effort repairs channel conversation membership
 // for a server member. Messaging rejects message reads with 403 when the user
 // is missing from conversation_members.
-func (s *Service) ensureMessagingMembership(ctx context.Context, userID uuid.UUID, channels []Channel) {
-	if s.msgCli == nil || userID == uuid.Nil {
+func (s *Service) ensureMessagingMembership(_ context.Context, userID uuid.UUID, channels []Channel) {
+	if s.msgCli == nil || userID == uuid.Nil || len(channels) == 0 {
 		return
 	}
+	convIDs := make([]uuid.UUID, 0, len(channels))
 	for _, ch := range channels {
-		if ch.MessagingConversationID == uuid.Nil {
-			continue
+		if ch.MessagingConversationID != uuid.Nil {
+			convIDs = append(convIDs, ch.MessagingConversationID)
 		}
-		_ = s.msgCli.AddMembers(ctx, ch.MessagingConversationID, userID, []uuid.UUID{userID})
 	}
+	if len(convIDs) == 0 {
+		return
+	}
+	go func() {
+		bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		for _, convID := range convIDs {
+			_ = s.msgCli.AddMembers(bgCtx, convID, userID, []uuid.UUID{userID})
+		}
+	}()
 }
 
 const maxNotifyRecipients = 50

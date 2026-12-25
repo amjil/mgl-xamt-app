@@ -1,9 +1,10 @@
 {
   "routes": [
     {
-      "name": "nomio_review",
+      "name": "content_review_notice",
       "label": "ᠨᠣᠮᠢᠣ ᠬᠢᠨᠠᠯᠲᠠ",
       "stream": "MGL_NOMIO",
+      "admin_only": true,
       "subjects": [
         "mgl.nomio.review.requested",
         "mgl.nomio.review.updated",
@@ -12,12 +13,15 @@
       "title_field": "title",
       "body_template": "{{ summary }}",
       "link_field": "review_url",
-      "link_label": "ᠰᠢᠯᠭᠠᠬᠤ ᠨᠢᠭᠤᠷ ᠨᠡᠭᠡᠭᠡᠬᠦ"
+      "link_label": "ᠰᠢᠯᠭᠠᠬᠤ ᠨᠢᠭᠤᠷ ᠨᠡᠭᠡᠭᠡᠬᠦ",
+      "notify_members": true,
+      "notification_type": "channel.notice"
     },
     {
-      "name": "nomio_report",
+      "name": "content_report_notice",
       "label": "ᠨᠣᠮᠢᠣ ᠮᠡᠳᠡᠭᠦᠯᠦᠯ",
       "stream": "MGL_NOMIO",
+      "admin_only": true,
       "subjects": [
         "mgl.nomio.report.created",
         "mgl.nomio.report.updated"
@@ -25,7 +29,9 @@
       "title_field": "target_title",
       "body_template": "{{ summary }}",
       "link_field": "admin_url",
-      "link_label": "ᠬᠢᠨᠠᠬᠤ"
+      "link_label": "ᠬᠢᠨᠠᠬᠤ",
+      "notify_members": true,
+      "notification_type": "channel.notice"
     }
   ]
 }

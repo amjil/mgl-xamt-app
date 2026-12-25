@@ -17,6 +17,7 @@ export default defineConfig(({ mode }) => {
         registerType: 'prompt',
         injectManifest: {
           globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2,ttf}'],
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         },
         includeAssets: [
           'favicon.svg',
@@ -35,6 +36,9 @@ export default defineConfig(({ mode }) => {
           scope: '/',
           display: 'standalone',
           orientation: 'any',
+          launch_handler: {
+            client_mode: ['focus-existing', 'auto'],
+          },
           theme_color: '#e4edf8',
           background_color: '#f0f5fc',
           icons: [

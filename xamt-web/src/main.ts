@@ -14,7 +14,7 @@ installMongolianUI({
   wheel: true,
   keyboard: true,
   drag: true,
-  historySwipe: true,
+  historySwipe: false,
 })
 
 createApp(App).mount("#app")
