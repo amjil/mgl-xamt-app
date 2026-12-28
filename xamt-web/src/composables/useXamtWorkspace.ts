@@ -1,5 +1,12 @@
 import { computed, onScopeDispose, reactive, ref, watch } from 'vue';
-import { useMessaging, type Attachment, type UIMessage } from '@mgl-messaging';
+import {
+  formatVoiceDuration,
+  MAX_VOICE_DURATION_MS,
+  uploadVoiceAttachment,
+  useMessaging,
+  type Attachment,
+  type UIMessage,
+} from '@mgl-messaging';
 import {
   XamtApiClient,
   type ChannelIndexItem,
@@ -14,7 +21,12 @@ import { uploadChatAttachment } from '../api/storage';
 
 // Follow the page hostname so intranet access (e.g. Windows → macOS) does not
 // fall back to 127.0.0.1 when VITE_MESSAGING_URL is missing.
+const IS_HTTPS = typeof window !== 'undefined' && window.location.protocol === 'https:';
 const DEFAULT_HOST = typeof window !== 'undefined' ? window.location.hostname : '127.0.0.1';
+const STORAGE_BASE = (
+  import.meta.env.VITE_STORAGE_URL ||
+  (IS_HTTPS ? 'https://storage.amjil.net' : `http://${DEFAULT_HOST}:5000`)
+).replace(/\/+$/, '');
 const MESSAGING_BASE = (
   import.meta.env.VITE_MESSAGING_URL || `http://${DEFAULT_HOST}:4003`
 ).replace(/\/+$/, '');
@@ -687,12 +699,35 @@ export function useXamtWorkspace(
   async function sendChannelMessage(
     text: string,
     files: File[] = [],
-    opts?: { html?: string; isRich?: boolean; replyTo?: ReplyRef | null },
+    opts?: {
+      html?: string;
+      isRich?: boolean;
+      replyTo?: ReplyRef | null;
+      voice?: { file: File; durationMs: number; mimeType: string; waveform: number[] } | null;
+    },
   ): Promise<void> {
     const convId = activeChannel.value?.messaging_conversation_id;
     if (!convId) return;
 
     const attachments: Attachment[] = [];
+    if (opts?.voice) {
+      const safeDuration = Math.min(MAX_VOICE_DURATION_MS, Math.max(0, Math.round(opts.voice.durationMs)));
+      attachments.push(
+        (await uploadVoiceAttachment(
+          opts.voice.file,
+          {
+            durationMs: safeDuration,
+            mimeType: opts.voice.mimeType,
+            waveform: opts.voice.waveform,
+          },
+          {
+            storageBase: import.meta.env.DEV ? '/storage' : STORAGE_BASE,
+            appName: 'xamt',
+            getToken,
+          },
+        )) as Attachment,
+      );
+    }
     for (const file of files) {
       attachments.push(await uploadChatAttachment(file, getToken));
     }
@@ -705,6 +740,13 @@ export function useXamtWorkspace(
       content.format = 'mgl-richtext';
       content.html = opts.html;
     }
+    if (opts?.voice) {
+      content.voice = {
+        duration_ms: Math.min(MAX_VOICE_DURATION_MS, Math.max(0, Math.round(opts.voice.durationMs))),
+        mime_type: opts.voice.mimeType,
+        waveform: opts.voice.waveform,
+      };
+    }
     if (opts?.replyTo) {
       content.reply_to = opts.replyTo;
     }
@@ -712,7 +754,13 @@ export function useXamtWorkspace(
     const msgType = attachments.length > 0 && !trimmed ? attachments[0].attachment_type : 'text';
     const targetServerId = activeServerId.value;
     const targetChannelId = activeChannelId.value;
-    const excerpt = trimmed || (attachments.length > 0 ? '📎' : '');
+    const excerpt =
+      trimmed ||
+      (opts?.voice
+        ? `🎤 ${formatVoiceDuration(opts.voice.durationMs)}`
+        : attachments.length > 0
+          ? '📎'
+          : '');
     const clientMsgId = await messaging.sendOptimistic(convId, msgType, content, { attachments });
     if (targetChannelId && excerpt) {
       pendingNotifies.set(clientMsgId, {
@@ -739,10 +787,11 @@ export function useXamtWorkspace(
     messageId: string,
     attachmentId: string,
     variant?: 'medium' | 'thumbnail',
+    forceRefresh = false,
   ): Promise<string> {
     const key = `${messageId}:${attachmentId}:${variant ?? 'file'}`;
     const cached = grantCache.get(key);
-    if (cached && Date.now() < cached.expiresAtMs - 15_000) {
+    if (!forceRefresh && cached && Date.now() < cached.expiresAtMs - 15_000) {
       return cached.url;
     }
 

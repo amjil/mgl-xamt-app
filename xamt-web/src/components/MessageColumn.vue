@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 import { wrapEmoji } from 'mgl-common-ui';
-import type { UIMessage } from '@mgl-messaging';
+import { extractVoiceMeta, formatVoiceDuration, isVoiceAttachment, type UIMessage } from '@mgl-messaging';
 import type { ReactionsMap, ReplyRef, UserProfile } from '../api/xamt';
 import { renderSafeRichHtml } from '../utils/richHtml';
 import { isRecallWindowOpen } from '../utils/recallWindow';
+import VoiceMessageBubble from './VoiceMessageBubble.vue';
 
 const AVATAR_PALETTE = ['#2563eb', '#4f46e5', '#0284c7', '#7c3aed', '#0d9488', '#3b82f6'];
 const QUICK_EMOJIS = ['👍', '❤️', '😂', '🎉'];
@@ -20,7 +21,12 @@ const props = defineProps<{
   selected: boolean;
   highlighted: boolean;
   nowMs: number;
-  resolveAttachmentURL: (msgId: string, attId: string, variant?: 'medium' | 'thumbnail') => Promise<string>;
+  resolveAttachmentURL: (
+    msgId: string,
+    attId: string,
+    variant?: 'medium' | 'thumbnail',
+    forceRefresh?: boolean,
+  ) => Promise<string>;
 }>();
 
 const emit = defineEmits<{
@@ -128,11 +134,21 @@ const imageAttachments = computed(() =>
   ),
 );
 
+const voiceAttachments = computed(() =>
+  props.message.attachments
+    .filter(isVoiceAttachment)
+    .map((att) => ({ att, meta: extractVoiceMeta(att, props.message.content) })),
+);
+
 const otherAttachments = computed(() =>
   props.message.attachments.filter(
-    (att) => att.attachment_type !== 'image' || Boolean(att.metadata?.unavailable),
+    (att) => Boolean(att.metadata?.unavailable) || (att.attachment_type !== 'image' && !isVoiceAttachment(att)),
   ),
 );
+
+function resolveVoiceUrl(msgId: string, attId: string, forceRefresh = false): Promise<string> {
+  return props.resolveAttachmentURL(msgId, attId, undefined, forceRefresh);
+}
 
 const reactionEntries = computed(() => {
   const map = props.reactions ?? {};
@@ -158,7 +174,14 @@ function galleryCountAttr(total: number): string {
 }
 
 function triggerReply(): void {
-  const rawExcerpt = plainText.value || (props.message.attachments.length ? '📎' : '');
+  const firstVoice = voiceAttachments.value[0];
+  const rawExcerpt =
+    plainText.value ||
+    (firstVoice
+      ? `🎤 ${formatVoiceDuration(firstVoice.meta.durationMs)}`
+      : props.message.attachments.length
+        ? '📎'
+        : '');
   const excerpt = Array.from(rawExcerpt.replace(/\s+/g, ' ').trim()).slice(0, 48).join('');
   emit('reply', {
     message_id: props.message.message_id,
@@ -408,6 +431,19 @@ async function downloadFile(attId?: string): Promise<void> {
             </span>
           </button>
         </div>
+
+        <!-- Voice message bubbles -->
+        <VoiceMessageBubble
+          v-for="{ att, meta } in voiceAttachments"
+          :key="att.attachment_id || att.storage_file_id"
+          :message-id="message.message_id"
+          :attachment-id="att.attachment_id"
+          :duration-ms="meta.durationMs"
+          :waveform="meta.waveform"
+          :is-mine="isMine"
+          :sending="message.delivery_status !== 'sent' || !att.attachment_id"
+          :resolve-url="resolveVoiceUrl"
+        />
 
         <!-- Non-image or unavailable attachments -->
         <template v-for="att in otherAttachments" :key="att.attachment_id || att.storage_file_id">

@@ -4627,3 +4627,10 @@ mgl-candidates[variant="bar"] {
     padding-block-end: 4.25rem;
   }
 }
+
+/* Voice composer layout */
+.xamt-send-btn.is-half { grid-column: auto; }
+.xamt-voice-tools { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+@media (max-width: 768px) {
+  .xamt-composer-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

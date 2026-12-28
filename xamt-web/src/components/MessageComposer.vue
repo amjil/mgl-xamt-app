@@ -1,14 +1,24 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { MAX_VOICE_DURATION_MS, useVoiceHoldGesture } from '@mgl-messaging';
 import type { ReplyRef } from '../api/xamt';
 import { useRichComposer } from '../composables/useRichComposer';
 import MobileImeBar from './MobileImeBar.vue';
+import VoiceRecordHud from './VoiceRecordHud.vue';
+
+export interface ComposerVoicePayload {
+  file: File;
+  durationMs: number;
+  mimeType: string;
+  waveform: number[];
+}
 
 export interface ComposerSendPayload {
   text: string;
   html?: string;
   isRich: boolean;
   files: File[];
+  voice?: ComposerVoicePayload | null;
   replyTo?: ReplyRef | null;
 }
 
@@ -89,7 +99,42 @@ const hasDraft = computed(
   () => hasContent.value || pendingItems.value.length > 0 || Boolean(props.replyTo),
 );
 
+const voice = useVoiceHoldGesture({
+  maxDurationMs: MAX_VOICE_DURATION_MS,
+  disabled: () => props.disabled || sending.value,
+  onBeforeStart: () => {
+    hideKeyboard();
+    showFormatBar.value = false;
+  },
+  onSend: async (clip) => {
+    sending.value = true;
+    try {
+      const ok = await props.sendMessage({
+        text: '',
+        isRich: false,
+        files: [],
+        voice: {
+          file: clip.file,
+          durationMs: clip.durationMs,
+          mimeType: clip.mimeType,
+          waveform: clip.waveform,
+        },
+        replyTo: props.replyTo,
+      });
+      if (ok && props.replyTo) emit('cancelReply');
+      return ok;
+    } finally {
+      sending.value = false;
+    }
+  },
+});
+
+const isVoiceHolding = computed(
+  () => voice.gestureMode.value === 'holding' || voice.gestureMode.value === 'cancelling',
+);
+
 function collapse(): void {
+  voice.cancel();
   hideKeyboard();
   collapsed.value = true;
 }
@@ -104,7 +149,10 @@ async function expand(shouldFocus = true): Promise<void> {
 
 watch(
   () => props.disabled,
-  (val) => setDisabled(val),
+  (val) => {
+    setDisabled(val);
+    if (val) voice.cancel();
+  },
   { immediate: true },
 );
 
@@ -116,6 +164,10 @@ watch(
 );
 
 async function submit(): Promise<void> {
+  if (voice.isActive.value) {
+    await voice.sendLockedOrPreview();
+    return;
+  }
   if (props.disabled || sending.value) return;
   const payload = getPayload();
   const files = pendingItems.value.map((p) => p.file);
@@ -248,6 +300,29 @@ defineExpose({ hideKeyboard, focus, addFiles, expand, collapse });
 
         <button
           type="button"
+          class="xamt-icon-btn bordered mgl-voice-hold-btn"
+          :class="{ 'is-holding': isVoiceHolding }"
+          :disabled="disabled || sending"
+          :title="voice.recorder.supported.value ? 'Hold to talk (max 60s)' : 'Voice recording unavailable'"
+          @contextmenu.prevent
+          @touchstart.stop
+          @pointerdown="voice.onTriggerPointerDown"
+          @pointermove="voice.onTriggerPointerMove"
+          @pointerup="voice.onTriggerPointerUp"
+          @pointercancel="voice.onTriggerPointerCancel"
+          @lostpointercapture="voice.onTriggerPointerCancel"
+          @click="voice.onTriggerClick"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <line x1="12" y1="19" x2="12" y2="23" />
+            <line x1="8" y1="23" x2="16" y2="23" />
+          </svg>
+        </button>
+
+        <button
+          type="button"
           class="xamt-icon-btn bordered"
           :class="{ active: showFormatBar }"
           title="Toggle rich-text formatting toolbar"
@@ -291,6 +366,7 @@ defineExpose({ hideKeyboard, focus, addFiles, expand, collapse });
         <button
           type="button"
           class="xamt-icon-btn primary xamt-send-btn"
+          :class="{ 'is-half': !isMobileProfile }"
           :disabled="disabled || sending"
           title="Send (Enter · Shift+Enter for new line)"
           @click="submit"
@@ -326,4 +402,47 @@ defineExpose({ hideKeyboard, focus, addFiles, expand, collapse });
     </svg>
     <span v-if="hasDraft" class="xamt-composer-fab__dot" aria-hidden="true" />
   </button>
+
+  <!-- 移动端收起态：右下角悬浮快捷按住说话按钮 -->
+  <button
+    v-if="!disabled && collapsed && voice.recorder.supported.value"
+    type="button"
+    class="mgl-voice-quick-fab mgl-voice-hold-btn"
+    :class="{ 'is-holding': isVoiceHolding }"
+    aria-label="Hold to record voice message"
+    title="按住说话 (最长60秒)"
+    @contextmenu.prevent
+    @touchstart.stop
+    @pointerdown="voice.onTriggerPointerDown"
+    @pointermove="voice.onTriggerPointerMove"
+    @pointerup="voice.onTriggerPointerUp"
+    @pointercancel="voice.onTriggerPointerCancel"
+    @lostpointercapture="voice.onTriggerPointerCancel"
+    @click="voice.onTriggerClick"
+  >
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+      <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+      <line x1="12" y1="19" x2="12" y2="23" />
+      <line x1="8" y1="23" x2="16" y2="23" />
+    </svg>
+  </button>
+
+  <VoiceRecordHud
+    :mode="voice.gestureMode.value"
+    :elapsed-ms="voice.recorder.elapsedMs.value"
+    :max-duration-ms="voice.recorder.maxDurationMs"
+    :remaining-sec="voice.recorder.remainingSec.value"
+    :is-near-limit="voice.isNearLimit.value"
+    :bars="voice.gestureMode.value === 'preview' ? (voice.recorder.recording.value?.waveform ?? []) : voice.recorder.liveBars.value"
+    :preview-playing="voice.recorder.previewPlaying.value"
+    :cancel-progress="voice.cancelProgress.value"
+    :lock-progress="voice.lockProgress.value"
+    :sending="voice.sending.value"
+    :hint="voice.hint.value"
+    @cancel="voice.cancel"
+    @stop-to-preview="voice.stopToPreview"
+    @toggle-preview="voice.recorder.togglePreview"
+    @send="voice.sendLockedOrPreview"
+  />
 </template>

@@ -789,6 +789,7 @@ async function handleSend(payload: {
   html?: string;
   isRich: boolean;
   files: File[];
+  voice?: { file: File; durationMs: number; mimeType: string; waveform: number[] } | null;
   replyTo?: ReplyRef | null;
 }): Promise<boolean> {
   try {
@@ -796,6 +797,7 @@ async function handleSend(payload: {
       html: payload.html,
       isRich: payload.isRich,
       replyTo: payload.replyTo,
+      voice: payload.voice,
     });
     return true;
   } catch (err) {

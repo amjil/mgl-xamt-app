@@ -1,7 +1,11 @@
 import type { Attachment } from "@mgl-messaging"
 
+const IS_HTTPS = typeof window !== "undefined" && window.location.protocol === "https:"
 const DEFAULT_HOST = typeof window !== "undefined" ? window.location.hostname : "127.0.0.1"
-const STORAGE_BASE = (import.meta.env.VITE_STORAGE_URL || `http://${DEFAULT_HOST}:5000`).replace(/\/+$/, "")
+const STORAGE_BASE = (
+  import.meta.env.VITE_STORAGE_URL ||
+  (IS_HTTPS ? "https://storage.amjil.net" : `http://${DEFAULT_HOST}:5000`)
+).replace(/\/+$/, "")
 
 export async function uploadChatAttachment(
   file: File,

@@ -17,7 +17,7 @@ const props = defineProps<{
   jumpHasNewer?: boolean;
   loadOlder: () => Promise<boolean>;
   loadNewer?: () => Promise<boolean>;
-  resolveAttachmentURL: (msgId: string, attId: string, variant?: 'medium' | 'thumbnail') => Promise<string>;
+  resolveAttachmentURL: (msgId: string, attId: string, variant?: 'medium' | 'thumbnail', forceRefresh?: boolean) => Promise<string>;
 }>();
 
 const emit = defineEmits<{
