@@ -52,13 +52,18 @@ type Invite struct {
 }
 
 type Service struct {
-	db     *pgxpool.Pool
-	msgCli messagingclient.Client
-	logger *slog.Logger
+	db              *pgxpool.Pool
+	msgCli          messagingclient.Client
+	logger          *slog.Logger
+	onMemberRemoved func(userID uuid.UUID)
 }
 
 func NewService(db *pgxpool.Pool, msgCli messagingclient.Client, logger *slog.Logger) *Service {
 	return &Service{db: db, msgCli: msgCli, logger: logger}
+}
+
+func (s *Service) SetOnMemberRemoved(fn func(userID uuid.UUID)) {
+	s.onMemberRemoved = fn
 }
 
 // Create creates a new server along with one default text channel backed by mgl-messaging.
@@ -285,19 +290,13 @@ func (s *Service) JoinByInvite(ctx context.Context, userID uuid.UUID, code strin
 		return uuid.Nil, err
 	}
 
-	// Sync membership into every channel conversation outside the DB transaction.
-	var syncErr error
+	// Best-effort sync into every channel conversation outside the DB transaction;
+	// ListByServer / ListMyChannels will self-heal any transient RPC failure.
 	for _, convID := range convIDs {
 		if err := s.msgCli.AddMembers(ctx, convID, createdBy, []uuid.UUID{userID}); err != nil {
 			s.logger.Warn("failed to sync joined member to messaging channel",
 				"server_id", serverID, "conversation_id", convID, "user_id", userID, "error", err)
-			if syncErr == nil {
-				syncErr = err
-			}
 		}
-	}
-	if syncErr != nil {
-		return uuid.Nil, syncErr
 	}
 	return serverID, nil
 }
@@ -344,6 +343,9 @@ func (s *Service) RemoveMember(ctx context.Context, actorID, serverID, targetUse
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return err
+	}
+	if s.onMemberRemoved != nil {
+		s.onMemberRemoved(targetUserID)
 	}
 
 	reason := "removed"

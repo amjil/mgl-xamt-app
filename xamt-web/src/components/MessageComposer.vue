@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import type { EditorBlockNode } from 'mongolian-editor';
 import { MAX_VOICE_DURATION_MS, useVoiceHoldGesture } from '@mgl-messaging';
-import type { ReplyRef } from '../api/xamt';
+import type { ReplyRef, ServerMember } from '../api/xamt';
 import { useRichComposer } from '../composables/useRichComposer';
+import { t } from '../i18n/mn';
 import MobileImeBar from './MobileImeBar.vue';
 import VoiceRecordHud from './VoiceRecordHud.vue';
 
@@ -28,14 +30,27 @@ interface PendingAttachment {
   previewUrl?: string;
 }
 
+interface ChannelDraft {
+  blocks: EditorBlockNode[];
+  pending: PendingAttachment[];
+  replyTo: ReplyRef | null;
+}
+
+// \u180B-\u180E: Mongolian free variation selectors and vowel separator.
+const MENTION_TRIGGER_RE = /(?:^|[\s\u202F])@([\p{L}\p{N}_.\-\u180B-\u180E]{0,24})$/u;
+
 const props = defineProps<{
+  channelId: string;
   disabled: boolean;
   replyTo: ReplyRef | null;
+  members: ServerMember[];
+  currentUserId: string;
   sendMessage: (payload: ComposerSendPayload) => Promise<boolean>;
 }>();
 
 const emit = defineEmits<{
   cancelReply: [];
+  restoreReply: [reply: ReplyRef | null];
 }>();
 
 const DEFAULT_HOST = typeof window !== 'undefined' ? window.location.hostname : '127.0.0.1';
@@ -50,6 +65,68 @@ const sending = ref(false);
 const dragOver = ref(false);
 // 移动端/窄屏默认收起，释放完整聊天阅读宽度（桌面宽屏由 CSS 保持展开）
 const collapsed = ref(true);
+
+const draftsByChannel = new Map<string, ChannelDraft>();
+
+// @mention autocomplete state
+const mentionOpen = ref(false);
+const mentionQuery = ref('');
+const mentionIndex = ref(0);
+// Latin keys behind an active IME composition, so ASCII usernames stay searchable.
+const mentionLatinQuery = ref('');
+// Text before the caret when Escape dismissed the menu; keeps it closed until that text changes.
+let dismissedMentionText: string | null = null;
+let lastCursorText = '';
+
+const mentionCandidates = computed<ServerMember[]>(() => {
+  if (!mentionOpen.value) return [];
+  const q = mentionQuery.value.trim().toLowerCase();
+  const latin = mentionLatinQuery.value.toLowerCase();
+  const list = props.members.filter((m) => {
+    if (m.user_id === props.currentUserId) return false;
+    if (!q) return true;
+    return (
+      [q, latin].some(
+        (term) =>
+          term &&
+          (m.username.toLowerCase().includes(term) ||
+            (m.display_name || '').toLowerCase().includes(term) ||
+            (m.nickname || '').toLowerCase().includes(term)),
+      )
+    );
+  });
+  return list.slice(0, 8);
+});
+
+function closeMention(): void {
+  mentionOpen.value = false;
+  mentionQuery.value = '';
+  mentionLatinQuery.value = '';
+  mentionIndex.value = 0;
+}
+
+function handleCursorTextChange(textBeforeCaret: string, composition = ''): void {
+  lastCursorText = textBeforeCaret;
+  if (dismissedMentionText !== null) {
+    if (textBeforeCaret === dismissedMentionText) return;
+    dismissedMentionText = null;
+  }
+  if (props.disabled || props.members.length === 0) {
+    closeMention();
+    return;
+  }
+  const m = textBeforeCaret.match(MENTION_TRIGGER_RE);
+  if (!m) {
+    closeMention();
+    return;
+  }
+  mentionQuery.value = m[1] ?? '';
+  mentionLatinQuery.value = composition;
+  mentionOpen.value = true;
+  if (mentionIndex.value >= mentionCandidates.value.length) {
+    mentionIndex.value = 0;
+  }
+}
 
 function addFiles(incoming: File[]): void {
   const remain = Math.max(0, 5 - pendingItems.value.length);
@@ -68,11 +145,48 @@ function removePending(id: string): void {
   pendingItems.value = pendingItems.value.filter((p) => p.id !== id);
 }
 
-function clearPending(): void {
-  for (const item of pendingItems.value) {
+function revokePendingList(list: PendingAttachment[]): void {
+  for (const item of list) {
     if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
   }
+}
+
+function clearPending(): void {
+  revokePendingList(pendingItems.value);
   pendingItems.value = [];
+}
+
+function handleMentionKeydown(e: KeyboardEvent): boolean {
+  if (!mentionOpen.value || mentionCandidates.value.length === 0) return false;
+  if (e.isComposing || e.keyCode === 229) return false;
+  const len = mentionCandidates.value.length;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    mentionIndex.value = (mentionIndex.value + 1) % len;
+    return true;
+  }
+  if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    mentionIndex.value = (mentionIndex.value - 1 + len) % len;
+    return true;
+  }
+  if (e.key === 'Enter' || e.key === 'Tab') {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const target = mentionCandidates.value[mentionIndex.value] ?? mentionCandidates.value[0];
+    if (target) insertMention(target);
+    return true;
+  }
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    dismissedMentionText = lastCursorText;
+    closeMention();
+    return true;
+  }
+  return false;
 }
 
 const {
@@ -88,12 +202,34 @@ const {
   toggleBuiltinIme,
   toggleEmojiPicker,
   hideKeyboard,
+  commitPending,
+  getBlocksSnapshot,
+  setBlocksSnapshot,
+  replaceBeforeCaret,
 } = useRichComposer(editorHostRef, {
   baseUrl: IME_BASE,
   initialDisabled: props.disabled,
   onSend: () => void submit(),
   onPasteFiles: addFiles,
+  onCursorTextChange: handleCursorTextChange,
+  onBeforeKeydown: handleMentionKeydown,
 });
+
+function insertMention(member: ServerMember): void {
+  const deleteLen = Array.from(`@${mentionQuery.value}`).length;
+  closeMention();
+  replaceBeforeCaret(deleteLen, `@${member.username} `);
+  // focus() jumps to the end of the first block, so only call it when focus was lost.
+  if (!editorHostRef.value?.contains(document.activeElement)) focus();
+}
+
+function memberDisplayName(m: ServerMember): string {
+  return m.nickname || m.display_name || m.username;
+}
+
+function isMongolian(text: string): boolean {
+  return /[\u1800-\u18AF]/.test(text);
+}
 
 const hasDraft = computed(
   () => hasContent.value || pendingItems.value.length > 0 || Boolean(props.replyTo),
@@ -103,11 +239,13 @@ const voice = useVoiceHoldGesture({
   maxDurationMs: MAX_VOICE_DURATION_MS,
   disabled: () => props.disabled || sending.value,
   onBeforeStart: () => {
+    closeMention();
     hideKeyboard();
     showFormatBar.value = false;
   },
   onSend: async (clip) => {
     sending.value = true;
+    const sentFrom = props.channelId;
     try {
       const ok = await props.sendMessage({
         text: '',
@@ -121,7 +259,14 @@ const voice = useVoiceHoldGesture({
         },
         replyTo: props.replyTo,
       });
-      if (ok && props.replyTo) emit('cancelReply');
+      if (ok) {
+        if (props.channelId === sentFrom) {
+          if (props.replyTo) emit('cancelReply');
+        } else {
+          const draft = draftsByChannel.get(sentFrom);
+          if (draft) draft.replyTo = null;
+        }
+      }
       return ok;
     } finally {
       sending.value = false;
@@ -134,6 +279,7 @@ const isVoiceHolding = computed(
 );
 
 function collapse(): void {
+  closeMention();
   voice.cancel();
   hideKeyboard();
   collapsed.value = true;
@@ -147,11 +293,47 @@ async function expand(shouldFocus = true): Promise<void> {
   }
 }
 
+// Per-channel draft isolation when switching channels
+watch(
+  () => props.channelId,
+  (nextId, prevId) => {
+    closeMention();
+    dismissedMentionText = null;
+    if (prevId) {
+      const blocks = getBlocksSnapshot();
+      const hasBlocks = blocks.some((b) => (b.text ?? '').trim().length > 0 || (b.children?.length ?? 0) > 0);
+      if (hasBlocks || pendingItems.value.length > 0 || props.replyTo) {
+        draftsByChannel.set(prevId, {
+          blocks,
+          pending: [...pendingItems.value],
+          replyTo: props.replyTo,
+        });
+      } else {
+        draftsByChannel.delete(prevId);
+      }
+    }
+
+    const saved = nextId ? draftsByChannel.get(nextId) : undefined;
+    if (saved) {
+      setBlocksSnapshot(saved.blocks);
+      pendingItems.value = [...saved.pending];
+      emit('restoreReply', saved.replyTo);
+    } else {
+      clear();
+      pendingItems.value = [];
+      emit('restoreReply', null);
+    }
+  },
+);
+
 watch(
   () => props.disabled,
   (val) => {
     setDisabled(val);
-    if (val) voice.cancel();
+    if (val) {
+      closeMention();
+      voice.cancel();
+    }
   },
   { immediate: true },
 );
@@ -169,12 +351,17 @@ async function submit(): Promise<void> {
     return;
   }
   if (props.disabled || sending.value) return;
-  const payload = getPayload();
-  const files = pendingItems.value.map((p) => p.file);
-  if (!payload.text && files.length === 0) return;
-
+  closeMention();
+  const sentFrom = props.channelId;
   sending.value = true;
   try {
+    await commitPending();
+    if (props.channelId !== sentFrom) return;
+
+    const payload = getPayload();
+    const files = pendingItems.value.map((p) => p.file);
+    if (!payload.text && files.length === 0) return;
+
     const ok = await props.sendMessage({
       text: payload.text,
       html: payload.html,
@@ -183,8 +370,16 @@ async function submit(): Promise<void> {
       replyTo: props.replyTo,
     });
     if (ok) {
+      if (props.channelId !== sentFrom) {
+        // The user switched channels mid-send; only drop the sent channel's draft.
+        const sent = draftsByChannel.get(sentFrom);
+        if (sent) revokePendingList(sent.pending);
+        draftsByChannel.delete(sentFrom);
+        return;
+      }
       clear();
       clearPending();
+      if (props.channelId) draftsByChannel.delete(props.channelId);
       if (props.replyTo) emit('cancelReply');
     }
   } finally {
@@ -207,6 +402,10 @@ function onDrop(e: DragEvent): void {
 
 onBeforeUnmount(() => {
   clearPending();
+  for (const draft of draftsByChannel.values()) {
+    revokePendingList(draft.pending);
+  }
+  draftsByChannel.clear();
 });
 
 defineExpose({ hideKeyboard, focus, addFiles, expand, collapse });
@@ -227,6 +426,34 @@ defineExpose({ hideKeyboard, focus, addFiles, expand, collapse });
     @dragleave="dragOver = false"
     @drop.prevent="onDrop"
   >
+    <!-- Left-docked vertical @mention candidate rail -->
+    <div
+      v-if="mentionOpen && mentionCandidates.length > 0"
+      class="xamt-mention-rail"
+      role="listbox"
+      :aria-label="t('mentionHeading')"
+      @mousedown.prevent
+    >
+      <button
+        v-for="(m, idx) in mentionCandidates"
+        :key="m.user_id"
+        type="button"
+        role="option"
+        class="xamt-mention-item"
+        :class="{ 'is-active': idx === mentionIndex }"
+        :aria-selected="idx === mentionIndex"
+        @click="insertMention(m)"
+      >
+        <span
+          class="xamt-mention-name"
+          :class="isMongolian(memberDisplayName(m)) ? 'mn-text' : 'is-latin'"
+        >
+          {{ memberDisplayName(m) }}
+        </span>
+        <span class="xamt-mention-handle">@{{ m.username }}</span>
+      </button>
+    </div>
+
     <!-- Left-docked full-height vertical-lr reply strip -->
     <div v-if="replyTo" class="xamt-reply-bar">
       <div class="xamt-reply-bar-info">
@@ -236,7 +463,7 @@ defineExpose({ hideKeyboard, focus, addFiles, expand, collapse });
       <button
         type="button"
         class="xamt-icon-btn xamt-reply-bar-close"
-        title="Cancel reply (Esc)"
+        :title="t('cancel')"
         @click="emit('cancelReply')"
       >
         ×
@@ -257,7 +484,7 @@ defineExpose({ hideKeyboard, focus, addFiles, expand, collapse });
         <button
           type="button"
           class="xamt-pending-remove"
-          title="Remove"
+          :title="t('delete')"
           @click="removePending(item.id)"
         >
           ×
@@ -270,8 +497,8 @@ defineExpose({ hideKeyboard, focus, addFiles, expand, collapse });
       <button
         type="button"
         class="xamt-composer-collapse-btn"
-        aria-label="Collapse composer"
-        title="ᠬᠤᠷᠢᠶᠠᠬᠤ (Collapse)"
+        :aria-label="t('collapse')"
+        :title="t('collapse')"
         @click="collapse"
       >
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -283,7 +510,7 @@ defineExpose({ hideKeyboard, focus, addFiles, expand, collapse });
       <div class="xamt-composer-shell">
         <div class="xamt-composer-box xamt-rich-host-wrap">
           <span v-if="!hasContent" class="xamt-composer-placeholder mn-text" aria-hidden="true">
-            {{ disabled ? 'ᠰᠤᠪᠠᠭ ᠰᠣᠩᠭᠣᠬᠤ…' : 'ᠪᠢᠴᠢᠬᠦ…' }}
+            {{ disabled ? t('composeSelectChannel') : t('composePlaceholder') }}
           </span>
           <div ref="editorHostRef" class="xamt-rich-host" />
         </div>
@@ -292,7 +519,7 @@ defineExpose({ hideKeyboard, focus, addFiles, expand, collapse });
       <div class="xamt-composer-tools">
         <input ref="fileInputRef" type="file" multiple hidden @change="onFilesSelected" />
 
-        <button type="button" class="xamt-icon-btn bordered" title="Attach image or file" @click="fileInputRef?.click()">
+        <button type="button" class="xamt-icon-btn bordered" :title="t('attachTip')" @click="fileInputRef?.click()">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
           </svg>
@@ -303,7 +530,7 @@ defineExpose({ hideKeyboard, focus, addFiles, expand, collapse });
           class="xamt-icon-btn bordered mgl-voice-hold-btn"
           :class="{ 'is-holding': isVoiceHolding }"
           :disabled="disabled || sending"
-          :title="voice.recorder.supported.value ? 'Hold to talk (max 60s)' : 'Voice recording unavailable'"
+          :title="voice.recorder.supported.value ? t('voiceHoldTip') : t('voiceUnsupported')"
           @contextmenu.prevent
           @touchstart.stop
           @pointerdown="voice.onTriggerPointerDown"
@@ -325,7 +552,7 @@ defineExpose({ hideKeyboard, focus, addFiles, expand, collapse });
           type="button"
           class="xamt-icon-btn bordered"
           :class="{ active: showFormatBar }"
-          title="Toggle rich-text formatting toolbar"
+          :title="t('formatTip')"
           @click="showFormatBar = !showFormatBar"
         >
           Aa
@@ -336,7 +563,7 @@ defineExpose({ hideKeyboard, focus, addFiles, expand, collapse });
           type="button"
           class="xamt-icon-btn bordered"
           :disabled="disabled"
-          title="Emoji"
+          :title="t('emojiTip')"
           @pointerdown.prevent
           @click="toggleEmojiPicker(emojiBtnRef ?? undefined)"
         >
@@ -356,7 +583,7 @@ defineExpose({ hideKeyboard, focus, addFiles, expand, collapse });
             active: useBuiltinIme && mode === 'mongol',
             'is-latin': useBuiltinIme && mode === 'latin',
           }"
-          :title="useBuiltinIme ? 'Built-in IME ON (Click: switch to SYS · Shift tap: MN/LAT)' : 'System IME (Click or Shift tap: enable built-in Mongolian IME)'"
+          :title="useBuiltinIme ? t('imeBuiltinTip') : t('imeSystemTip')"
           @click="toggleBuiltinIme"
         >
           <span v-if="useBuiltinIme && mode === 'mongol'" class="xamt-ime-glyph">ᠮ</span>
@@ -368,7 +595,9 @@ defineExpose({ hideKeyboard, focus, addFiles, expand, collapse });
           class="xamt-icon-btn primary xamt-send-btn"
           :class="{ 'is-half': !isMobileProfile }"
           :disabled="disabled || sending"
-          title="Send (Enter · Shift+Enter for new line)"
+          :title="t('sendTip')"
+          @pointerdown.stop
+          @mousedown.prevent
           @click="submit"
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -392,8 +621,8 @@ defineExpose({ hideKeyboard, focus, addFiles, expand, collapse });
     v-if="!disabled && collapsed"
     type="button"
     class="xamt-composer-fab"
-    aria-label="Open composer"
-    title="ᠪᠢᠴᠢᠬᠦ (Write message)"
+    :aria-label="t('writeMessageTip')"
+    :title="t('writeMessageTip')"
     @click="expand(true)"
   >
     <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
@@ -409,8 +638,8 @@ defineExpose({ hideKeyboard, focus, addFiles, expand, collapse });
     type="button"
     class="mgl-voice-quick-fab mgl-voice-hold-btn"
     :class="{ 'is-holding': isVoiceHolding }"
-    aria-label="Hold to record voice message"
-    title="按住说话 (最长60秒)"
+    :aria-label="t('voiceHoldTip')"
+    :title="t('voiceHoldTip')"
     @contextmenu.prevent
     @touchstart.stop
     @pointerdown="voice.onTriggerPointerDown"

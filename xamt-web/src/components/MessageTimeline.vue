@@ -2,6 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { UIMessage } from '@mgl-messaging';
 import type { ReactionsMap, ReplyRef, UserProfile, XamtChannel } from '../api/xamt';
+import { RECALL_WINDOW_MS } from '../utils/recallWindow';
+import { t } from '../i18n/mn';
 import MessageColumn from './MessageColumn.vue';
 
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
@@ -39,7 +41,37 @@ const highlightedMsgId = ref('');
 const isAwayFromLatest = ref(false);
 const pendingNewCount = ref(0);
 const nowMs = ref(Date.now());
-let recallClockTimer = 0;
+let recallExpireTimer = 0;
+
+function scheduleNextRecallExpiry(): void {
+  window.clearTimeout(recallExpireTimer);
+  recallExpireTimer = 0;
+  const now = Date.now();
+  let nextExpiry = Number.POSITIVE_INFINITY;
+
+  for (const m of props.messages) {
+    if (
+      m.sender_id !== props.currentUserId ||
+      m.deleted_at ||
+      m.delivery_status !== 'sent'
+    ) {
+      continue;
+    }
+    const createdMs = Date.parse(m.created_at);
+    if (Number.isNaN(createdMs)) continue;
+    const exp = createdMs + RECALL_WINDOW_MS;
+    if (exp > now && exp < nextExpiry) {
+      nextExpiry = exp;
+    }
+  }
+
+  if (Number.isFinite(nextExpiry)) {
+    recallExpireTimer = window.setTimeout(() => {
+      nowMs.value = Date.now();
+      scheduleNextRecallExpiry();
+    }, Math.max(50, nextExpiry - now + 60));
+  }
+}
 
 let loadingOlder = false;
 let hasMore = true;
@@ -56,9 +88,9 @@ function dayKey(iso: string): string {
 function formatDayLabel(key: string): string {
   const now = new Date();
   const today = dayKey(now.toISOString());
-  if (key === today) return 'ᠥᠨᠥᠳᠥᠷ';
+  if (key === today) return t('today');
   const yesterday = dayKey(new Date(now.getTime() - 86_400_000).toISOString());
-  if (key === yesterday) return 'ᠥᠴᠦᠭᠡᠳᠦᠷ';
+  if (key === yesterday) return t('yesterday');
   return key;
 }
 
@@ -247,16 +279,23 @@ watch(
   },
 );
 
+watch(
+  () => [props.channel?.channel_id, props.messages.length, props.messages[props.messages.length - 1]?.message_id],
+  () => {
+    nowMs.value = Date.now();
+    scheduleNextRecallExpiry();
+  },
+  { immediate: true },
+);
+
 onMounted(() => {
   nowMs.value = Date.now();
-  recallClockTimer = window.setInterval(() => {
-    nowMs.value = Date.now();
-  }, 1000);
+  scheduleNextRecallExpiry();
 });
 
 onBeforeUnmount(() => {
   window.clearTimeout(highlightTimer);
-  window.clearInterval(recallClockTimer);
+  window.clearTimeout(recallExpireTimer);
 });
 </script>
 
@@ -272,14 +311,14 @@ onBeforeUnmount(() => {
       <div class="mn-surface-inner mn-columns xamt-timeline-inner">
         <section v-if="!channel" class="xamt-channel-hero xamt-empty-hero">
           <div class="xamt-hero-badge is-script">ᠬ</div>
-          <h2 class="xamt-hero-title mn-text">ᠬᠠᠮᠲᠤ</h2>
-          <p class="xamt-hero-topic mn-text">ᠰᠧᠷᠸᠧᠷ ᠪᠤᠶᠤ ᠰᠤᠪᠠᠭ ᠰᠣᠩᠭᠣᠭᠠᠷᠠᠢ᠃</p>
+          <h2 class="xamt-hero-title mn-text">{{ t('appName') }}</h2>
+          <p class="xamt-hero-topic mn-text">{{ t('selectCommunityHint') }}</p>
           <div class="xamt-empty-actions">
             <button type="button" class="xamt-vbtn primary mn-text" @click.stop="emit('createServer')">
-              ᠰᠧᠷᠸᠧᠷ ᠦᠦᠰᠬᠡᠬᠦ
+              {{ t('createCommunity') }}
             </button>
             <button type="button" class="xamt-vbtn mn-text" @click.stop="emit('joinServer')">
-              ᠤᠷᠢᠯᠭ᠎ᠠ ᠪᠠᠷ ᠣᠷᠣᠬᠤ
+              {{ t('joinByInvite') }}
             </button>
           </div>
         </section>
@@ -324,11 +363,11 @@ onBeforeUnmount(() => {
       v-if="isAwayFromLatest && channel && !jumpActive"
       type="button"
       class="xamt-jump-latest mn-text"
-      title="Jump to latest messages"
+      :title="t('returnLatest')"
       @click="scrollToLatest(true)"
     >
       <span v-if="pendingNewCount > 0" class="xamt-jump-count">{{ pendingNewCount }}</span>
-      <span>ᠰᠢᠨ᠎ᠡ</span>
+      <span>{{ t('latestShort') }}</span>
       <svg class="xamt-jump-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
         <polyline points="9 18 15 12 9 6" />
       </svg>
@@ -341,7 +380,7 @@ onBeforeUnmount(() => {
         class="xamt-jump-latest is-history-step mn-text"
         @click="handleLoadNewer"
       >
-        <span>ᠳᠠᠷᠠᠭ᠎ᠠ</span>
+        <span>{{ t('nextStep') }}</span>
         <span class="xamt-jump-arrow" aria-hidden="true">→</span>
       </button>
       <button
@@ -349,7 +388,7 @@ onBeforeUnmount(() => {
         class="xamt-jump-latest is-history-return mn-text"
         @click="emit('returnToLatest')"
       >
-        <span>ᠰᠡᠭᠦᠯ ᠦᠨ ᠮᠡᠳᠡᠭᠡ</span>
+        <span>{{ t('returnLatest') }}</span>
         <span class="xamt-jump-arrow" aria-hidden="true">⇥</span>
       </button>
     </div>

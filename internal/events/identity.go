@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	busclient "github.com/amjil/mgl-event-bus/pkg/client"
 	"github.com/amjil/mgl-event-bus/pkg/consumer"
@@ -38,6 +39,8 @@ func RegisterIdentityConsumer(
 				UserID      uuid.UUID `json:"user_id"`
 				Username    string    `json:"username"`
 				DisplayName string    `json:"display_name"`
+				AvatarURL   string    `json:"avatar_url"`
+				Picture     string    `json:"picture"`
 			}
 			if err := evt.UnmarshalData(&payload); err != nil {
 				return fmt.Errorf("%w: unmarshal identity payload: %v", consumer.ErrPermanent, err)
@@ -48,14 +51,19 @@ func RegisterIdentityConsumer(
 
 			switch evt.Type {
 			case "mgl.identity.user.registered", "mgl.identity.user.updated":
+				avatar := strings.TrimSpace(payload.AvatarURL)
+				if avatar == "" {
+					avatar = strings.TrimSpace(payload.Picture)
+				}
 				_, err := tx.Exec(ctx, `
-					INSERT INTO users (user_id, username, display_name, status, updated_at)
-					VALUES ($1, $2, $3, 'active', NOW())
+					INSERT INTO users (user_id, username, display_name, avatar_url, status, updated_at)
+					VALUES ($1, $2, $3, $4, 'active', NOW())
 					ON CONFLICT (user_id) DO UPDATE
 					SET username = COALESCE(NULLIF(EXCLUDED.username, ''), users.username),
 					    display_name = COALESCE(NULLIF(EXCLUDED.display_name, ''), users.display_name),
+					    avatar_url = COALESCE(NULLIF(EXCLUDED.avatar_url, ''), users.avatar_url),
 					    updated_at = NOW()
-				`, payload.UserID, payload.Username, payload.DisplayName)
+				`, payload.UserID, payload.Username, payload.DisplayName, avatar)
 				return err
 
 			case "mgl.identity.user.disabled", "mgl.identity.user.deleted":

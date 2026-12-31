@@ -71,18 +71,18 @@ func (v *Verifier) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw := strings.TrimSpace(r.Header.Get("Authorization"))
 		if !strings.HasPrefix(raw, "Bearer ") {
-			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+			writeAuthErr(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
 		tok := strings.TrimSpace(strings.TrimPrefix(raw, "Bearer "))
 		if tok == "" {
-			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+			writeAuthErr(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
 
 		uid, isAdmin, err := v.VerifyToken(r.Context(), tok)
 		if err != nil {
-			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+			writeAuthErr(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
 

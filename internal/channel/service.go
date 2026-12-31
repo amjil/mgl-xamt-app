@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	busevent "github.com/amjil/mgl-event-bus/pkg/event"
@@ -65,15 +67,32 @@ type MessageNotifyInput struct {
 	Excerpt          string      `json:"excerpt"`
 }
 
+const (
+	membershipCacheTTL = 10 * time.Minute
+	maxMembershipUsers = 5000
+	notifyConcurrency  = 16
+)
+
 type Service struct {
 	db            *pgxpool.Pool
 	msgCli        messagingclient.Client
 	subjectPolicy SubjectAccessPolicy
 	notifier      Notifier
+
+	membershipMu     sync.Mutex
+	membershipSynced map[uuid.UUID]map[uuid.UUID]time.Time
+	notifySem        chan struct{}
 }
 
 func NewService(db *pgxpool.Pool, msgCli messagingclient.Client, subjectPolicy SubjectAccessPolicy, notifier Notifier) *Service {
-	return &Service{db: db, msgCli: msgCli, subjectPolicy: subjectPolicy, notifier: notifier}
+	return &Service{
+		db:               db,
+		msgCli:           msgCli,
+		subjectPolicy:    subjectPolicy,
+		notifier:         notifier,
+		membershipSynced: make(map[uuid.UUID]map[uuid.UUID]time.Time),
+		notifySem:        make(chan struct{}, notifyConcurrency),
+	}
 }
 
 func (s *Service) isAdminOnlySubject(subject string) bool {
@@ -397,27 +416,78 @@ func (s *Service) ListMyChannels(ctx context.Context, userID uuid.UUID) ([]Chann
 	return out, nil
 }
 
+// InvalidateUserMembership clears cached messaging membership entries for userID
+// (called when a user leaves or is removed from a server).
+func (s *Service) InvalidateUserMembership(userID uuid.UUID) {
+	if userID == uuid.Nil {
+		return
+	}
+	s.membershipMu.Lock()
+	delete(s.membershipSynced, userID)
+	s.membershipMu.Unlock()
+}
+
 // ensureMessagingMembership best-effort repairs channel conversation membership
-// for a server member. Messaging rejects message reads with 403 when the user
-// is missing from conversation_members.
+// for a server member with a per-(user, conversation) TTL cache to avoid repeated RPCs.
 func (s *Service) ensureMessagingMembership(_ context.Context, userID uuid.UUID, channels []Channel) {
 	if s.msgCli == nil || userID == uuid.Nil || len(channels) == 0 {
 		return
 	}
-	convIDs := make([]uuid.UUID, 0, len(channels))
-	for _, ch := range channels {
-		if ch.MessagingConversationID != uuid.Nil {
-			convIDs = append(convIDs, ch.MessagingConversationID)
+
+	now := time.Now()
+	var pending []uuid.UUID
+
+	s.membershipMu.Lock()
+	if len(s.membershipSynced) >= maxMembershipUsers {
+		for uid, convMap := range s.membershipSynced {
+			for cid, exp := range convMap {
+				if !now.Before(exp) {
+					delete(convMap, cid)
+				}
+			}
+			if len(convMap) == 0 {
+				delete(s.membershipSynced, uid)
+			}
+		}
+		if len(s.membershipSynced) >= maxMembershipUsers {
+			clear(s.membershipSynced)
 		}
 	}
-	if len(convIDs) == 0 {
+
+	userMap := s.membershipSynced[userID]
+	if userMap == nil {
+		userMap = make(map[uuid.UUID]time.Time, len(channels))
+		s.membershipSynced[userID] = userMap
+	}
+
+	for _, ch := range channels {
+		convID := ch.MessagingConversationID
+		if convID == uuid.Nil {
+			continue
+		}
+		if exp, ok := userMap[convID]; ok && now.Before(exp) {
+			continue
+		}
+		userMap[convID] = now.Add(membershipCacheTTL)
+		pending = append(pending, convID)
+	}
+	s.membershipMu.Unlock()
+
+	if len(pending) == 0 {
 		return
 	}
+
 	go func() {
 		bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		for _, convID := range convIDs {
-			_ = s.msgCli.AddMembers(bgCtx, convID, userID, []uuid.UUID{userID})
+		for _, convID := range pending {
+			if err := s.msgCli.AddMembers(bgCtx, convID, userID, []uuid.UUID{userID}); err != nil {
+				s.membershipMu.Lock()
+				if m := s.membershipSynced[userID]; m != nil {
+					delete(m, convID)
+				}
+				s.membershipMu.Unlock()
+			}
 		}
 	}()
 }
@@ -434,7 +504,7 @@ func (s *Service) NotifyMessageEvent(ctx context.Context, actorID, channelID uui
 		return ErrInvalidInput
 	}
 	in.MessageID = strings.TrimSpace(in.MessageID)
-	if in.MessageID == "" {
+	if _, err := uuid.Parse(in.MessageID); err != nil {
 		return ErrInvalidInput
 	}
 	if in.Type != "message.new" && (len(in.RecipientUserIDs) == 0 || len(in.RecipientUserIDs) > maxNotifyRecipients) {
@@ -539,14 +609,14 @@ func (s *Service) NotifyMessageEvent(ctx context.Context, actorID, channelID uui
 	`, actorID, serverID).Scan(&actorName)
 	actorName = strings.TrimSpace(actorName)
 	if actorName == "" {
-		actorName = "Xamt"
+		actorName = "ᠬᠠᠮᠲᠤ"
 	}
 
 	title := actorName + " · #" + channelName
 	priority := "normal"
 	switch in.Type {
 	case "message.mention":
-		title = actorName + " ᠴᠢᠮᠠᠢ ᠳᠤᠷᠠᠳᠪᠠ · #" + channelName
+		title = actorName + " ᠲᠠᠨ\u202Fᠢ ᠳᠤᠷᠠᠳᠪᠠ · #" + channelName
 		priority = "high"
 	case "message.reply":
 		title = actorName + " ᠬᠠᠷᠢᠭᠤᠯᠪᠠ · #" + channelName
@@ -558,32 +628,47 @@ func (s *Service) NotifyMessageEvent(ctx context.Context, actorID, channelID uui
 		body = string([]rune(body)[:160]) + "…"
 	}
 
-	const batchSize = 200
-	for start := 0; start < len(recipients); start += batchSize {
-		end := min(start+batchSize, len(recipients))
-		if err := s.notifier.Dispatch(ctx, notify.DispatchRequest{
-			NotificationType: in.Type,
-			RecipientUserIDs: recipients[start:end],
-			ScopeKey:         "ch:" + channelID.String(),
-			ActorID:          &actorID,
-			Target: &notify.Target{
-				Type: "channel",
-				ID:   channelID.String(),
-			},
-			Title:    title,
-			Body:     body,
-			DeepLink: fmt.Sprintf("/servers/%s/channels/%s?message_id=%s", serverID.String(), channelID.String(), url.QueryEscape(in.MessageID)),
-			Metadata: map[string]any{
-				"server_id":    serverID.String(),
-				"channel_id":   channelID.String(),
-				"channel_name": channelName,
-				"message_id":   in.MessageID,
-			},
-			DedupKey: fmt.Sprintf("xamt:%s:%s", in.Type, in.MessageID),
-			Priority: priority,
-		}); err != nil {
-			return err
-		}
+	select {
+	case s.notifySem <- struct{}{}:
+	default:
+		slog.Warn("channel notification queue full; skipping dispatch",
+			"channel_id", channelID, "type", in.Type, "message_id", in.MessageID)
+		return nil
 	}
+
+	go func() {
+		defer func() { <-s.notifySem }()
+		runCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		const batchSize = 200
+		for start := 0; start < len(recipients); start += batchSize {
+			end := min(start+batchSize, len(recipients))
+			if err := s.notifier.Dispatch(runCtx, notify.DispatchRequest{
+				NotificationType: in.Type,
+				RecipientUserIDs: recipients[start:end],
+				ScopeKey:         "ch:" + channelID.String(),
+				ActorID:          &actorID,
+				Target: &notify.Target{
+					Type: "channel",
+					ID:   channelID.String(),
+				},
+				Title:    title,
+				Body:     body,
+				DeepLink: fmt.Sprintf("/servers/%s/channels/%s?message_id=%s", serverID.String(), channelID.String(), url.QueryEscape(in.MessageID)),
+				Metadata: map[string]any{
+					"server_id":    serverID.String(),
+					"channel_id":   channelID.String(),
+					"channel_name": channelName,
+					"message_id":   in.MessageID,
+				},
+				DedupKey: fmt.Sprintf("xamt:%s:%s", in.Type, in.MessageID),
+				Priority: priority,
+			}); err != nil {
+				slog.Warn("dispatch channel notification failed",
+					"channel_id", channelID, "type", in.Type, "error", err)
+			}
+		}
+	}()
 	return nil
 }

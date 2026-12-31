@@ -6,9 +6,10 @@ import {
   highlightMongolianSnippet,
   type SearchScope,
 } from '../composables/useMessageSearch';
+import { commitImeComposition, useImePreference } from '../composables/useImePreference';
+import { t } from '../i18n/mn';
 import MobileImeBar from './MobileImeBar.vue';
 
-const STORAGE_KEY = 'xamt_use_builtin_ime';
 const DEFAULT_HOST = typeof window !== 'undefined' ? window.location.hostname : '127.0.0.1';
 const IME_BASE = (import.meta.env.VITE_IME_BASE_URL || `http://${DEFAULT_HOST}:3003`).replace(/\/+$/, '');
 const IME_BAR_HEIGHT = 34;
@@ -18,6 +19,7 @@ interface MglImeLike {
   keyboardEl?: HTMLElement & { visible?: boolean };
   candidatesEl?: HTMLElement & { visible?: boolean };
   core?: {
+    commitCurrent?: (opts?: { addSpaceAfter?: boolean }) => Promise<void> | void;
     dismissComposition?: () => void;
     cancelComposition?: () => void;
   };
@@ -29,6 +31,7 @@ interface MglImeLike {
   hideKeyboard: () => void;
   syncMobileChrome: () => void;
   getState: () => {
+    enabled?: boolean;
     composing?: boolean;
     composition?: string;
   };
@@ -61,9 +64,7 @@ const emit = defineEmits<{
 }>();
 
 const inputRef = ref<HTMLTextAreaElement | null>(null);
-const imeEnabled = ref(
-  typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) !== 'false' : true,
-);
+const { useBuiltinIme: imeEnabled, toggleBuiltinImePref } = useImePreference();
 const isMobileProfile = ref(false);
 const keyboardVisible = ref(false);
 const isFocused = ref(false);
@@ -194,6 +195,14 @@ function mountImeForSearch(): void {
       keyboard: 'auto',
       baseUrl: IME_BASE,
       mount: document.body,
+      shouldHandle: (ev: Event) => {
+        if (ev.type === 'keydown') {
+          const ke = ev as KeyboardEvent;
+          // Let Enter reach onKeydown for submit unless it is committing a composition.
+          if (ke.key === 'Enter' && !ke.shiftKey && !ime?.getState().composition) return false;
+        }
+        return true;
+      },
     }) as unknown as MglImeLike;
 
     isMobileProfile.value = ime.profile === 'mobile';
@@ -274,19 +283,19 @@ function onKeydown(e: KeyboardEvent): void {
       return;
     }
     e.preventDefault();
-    dismissComposition();
-    emit('searchNow');
+    void triggerSearchNow();
   }
 }
 
+async function triggerSearchNow(): Promise<void> {
+  await commitImeComposition(ime);
+  emitQueryFromElement();
+  emit('searchNow');
+}
+
 function toggleIme(): void {
-  imeEnabled.value = !imeEnabled.value;
-  try {
-    localStorage.setItem(STORAGE_KEY, String(imeEnabled.value));
-  } catch {
-    // Ignore storage quota / private mode.
-  }
-  if (imeEnabled.value) {
+  const next = toggleBuiltinImePref();
+  if (next) {
     isFocused.value = true;
     nextTick(() => {
       inputRef.value?.focus();
@@ -297,6 +306,10 @@ function toggleIme(): void {
     nextTick(() => inputRef.value?.focus());
   }
 }
+
+watch(imeEnabled, (enabled) => {
+  if (!enabled && ime) releaseOwnership();
+});
 
 watch(
   () => props.query,
@@ -330,10 +343,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <aside class="xamt-search-drawer" aria-label="Search Messages">
+  <aside class="xamt-search-drawer" :aria-label="t('search')">
     <!-- Column 1: Vertical header -->
     <header class="xamt-search-header">
-      <span class="xamt-notif-heading mn-text">ᠬᠠᠢᠯᠲᠠ</span>
+      <span class="xamt-notif-heading mn-text">{{ t('search') }}</span>
       <span v-if="hits.length > 0" class="xamt-member-count">
         {{ hits.length }}{{ hasMore ? '+' : '' }}
       </span>
@@ -341,7 +354,7 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="xamt-icon-btn xamt-search-close"
-        aria-label="Close"
+        :aria-label="t('close')"
         @click="emit('close')"
       >
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
@@ -362,7 +375,7 @@ onBeforeUnmount(() => {
           :aria-selected="scope === 'channel'"
           @click="emit('setScope', 'channel')"
         >
-          ᠡᠨᠡ ᠰᠤᠪᠠᠭ
+          {{ t('scopeChannel') }}
         </button>
         <button
           type="button"
@@ -372,7 +385,7 @@ onBeforeUnmount(() => {
           :aria-selected="scope === 'server'"
           @click="emit('setScope', 'server')"
         >
-          ᠪᠦᠬᠦ ᠰᠧᠷᠸᠧᠷ
+          {{ t('scopeCommunity') }}
         </button>
       </div>
 
@@ -382,7 +395,7 @@ onBeforeUnmount(() => {
           class="xamt-vfield-input xamt-search-input"
           :class="imeEnabled ? 'mn-text' : 'xamt-search-input--latin'"
           :data-mgl-ime="imeEnabled ? 'true' : 'false'"
-          placeholder="ᠬᠠᠢᠬᠤ ᠦᠭᠡ…"
+          :placeholder="t('searchPlaceholder')"
           enterkeyhint="search"
           spellcheck="false"
           @input="onInput"
@@ -394,17 +407,17 @@ onBeforeUnmount(() => {
             type="button"
             class="xamt-icon-btn bordered xamt-vfield-ime-btn"
             :class="{ active: imeEnabled }"
-            title="Toggle Mongolian IME (Cmd/Ctrl+Shift+M)"
+            :title="imeEnabled ? t('imeBuiltinTip') : t('imeSystemTip')"
             @click="toggleIme"
           >
-            {{ imeEnabled ? 'ᠮᠣᠩ' : 'ABC' }}
+            <span v-if="imeEnabled" class="xamt-ime-glyph">ᠮ</span><span v-else>SYS</span>
           </button>
 
           <button
             v-if="query"
             type="button"
             class="xamt-icon-btn"
-            title="Clear"
+            :title="t('clear')"
             @click="emit('clear')"
           >
             ×
@@ -414,8 +427,10 @@ onBeforeUnmount(() => {
             type="button"
             class="xamt-icon-btn primary"
             :disabled="loading || !query.trim()"
-            title="Search"
-            @click="emit('searchNow')"
+            :title="t('search')"
+            @pointerdown.stop
+            @mousedown.prevent
+            @click="triggerSearchNow"
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="11" cy="11" r="7" />
@@ -433,15 +448,15 @@ onBeforeUnmount(() => {
       </p>
 
       <div v-else-if="loading" class="xamt-notif-empty mn-text">
-        ᠬᠠᠢᠵᠤ ᠪᠠᠢᠨ᠎ᠠ…
+        {{ t('searching') }}
       </div>
 
       <div v-else-if="!hasSearched" class="xamt-notif-empty mn-text">
-        ᠦᠭᠡ ᠪᠢᠴᠢᠵᠦ ᠬᠠᠢᠬᠤ
+        {{ t('searchPrompt') }}
       </div>
 
       <div v-else-if="hits.length === 0" class="xamt-notif-empty mn-text">
-        ᠢᠯᠡᠷᠡᠭᠰᠡᠨ ᠮᠡᠳᠡᠭᠡ ᠦᠭᠡᠢ
+        {{ t('searchEmpty') }}
       </div>
 
       <article
@@ -488,7 +503,7 @@ onBeforeUnmount(() => {
         :disabled="loadingMore"
         @click="emit('loadMore')"
       >
-        {{ loadingMore ? '…' : 'ᠨᠡᠮᠡᠵᠦ ᠦᠵᠡᠬᠦ' }}
+        {{ loadingMore ? '…' : t('loadMore') }}
       </button>
     </div>
 

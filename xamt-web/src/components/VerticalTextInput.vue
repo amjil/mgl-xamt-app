@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { MglIME } from 'mgl-web-ime';
+import { commitImeComposition, useImePreference } from '../composables/useImePreference';
+import { t } from '../i18n/mn';
 import MobileImeBar from './MobileImeBar.vue';
 
-const STORAGE_KEY = 'xamt_use_builtin_ime';
 const DEFAULT_HOST = typeof window !== 'undefined' ? window.location.hostname : '127.0.0.1';
 const IME_BASE = (import.meta.env.VITE_IME_BASE_URL || `http://${DEFAULT_HOST}:3003`).replace(/\/+$/, '');
 const IME_BAR_HEIGHT = 34;
@@ -13,6 +14,7 @@ interface MglImeLike {
   keyboardEl?: HTMLElement & { visible?: boolean };
   candidatesEl?: HTMLElement & { visible?: boolean };
   core?: {
+    commitCurrent?: (opts?: { addSpaceAfter?: boolean }) => Promise<void> | void;
     dismissComposition?: () => void;
     cancelComposition?: () => void;
   };
@@ -24,6 +26,7 @@ interface MglImeLike {
   hideKeyboard: () => void;
   syncMobileChrome: () => void;
   getState: () => {
+    enabled?: boolean;
     composing?: boolean;
     composition?: string;
   };
@@ -47,9 +50,6 @@ function detectTouchMobile(): boolean {
 
 let nextInstanceId = 1;
 let activeImeEntry: ActiveImeEntry | null = null;
-const sharedUseBuiltinIme = ref(
-  typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) !== 'false' : true,
-);
 
 const props = defineProps<{
   modelValue: string;
@@ -66,7 +66,7 @@ const emit = defineEmits<{
 
 const instanceId = nextInstanceId++;
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
-const useBuiltinIme = sharedUseBuiltinIme;
+const { useBuiltinIme, toggleBuiltinImePref } = useImePreference();
 const isMobileProfile = ref(detectTouchMobile());
 const keyboardVisible = ref(false);
 const isFocused = ref(false);
@@ -194,6 +194,14 @@ function mountImeForThisInput(): void {
       keyboard: 'auto',
       baseUrl: IME_BASE,
       mount: document.body,
+      shouldHandle: (ev: Event) => {
+        if (ev.type === 'keydown') {
+          const ke = ev as KeyboardEvent;
+          // Let Enter reach onKeydown for submit unless it is committing a composition.
+          if (!props.multiline && ke.key === 'Enter' && !ke.shiftKey && !ime?.getState().composition) return false;
+        }
+        return true;
+      },
     }) as unknown as MglImeLike;
 
     isMobileProfile.value = ime.profile === 'mobile';
@@ -232,17 +240,14 @@ function mountImeForThisInput(): void {
 }
 
 function toggleIme(): void {
-  useBuiltinIme.value = !useBuiltinIme.value;
-  localStorage.setItem(STORAGE_KEY, String(useBuiltinIme.value));
-  if (useBuiltinIme.value) {
+  const next = toggleBuiltinImePref();
+  if (next) {
     isFocused.value = true;
     textareaRef.value?.focus();
     mountImeForThisInput();
   } else {
     releaseOwnership();
-    if (isFocused.value) {
-      textareaRef.value?.focus();
-    }
+    if (isFocused.value) textareaRef.value?.focus();
   }
 }
 
@@ -268,12 +273,14 @@ function onFocus(): void {
 }
 
 function onBlur(): void {
-  window.setTimeout(() => {
+  window.setTimeout(async () => {
     const active = document.activeElement;
     const stillInside =
       active === textareaRef.value ||
       Boolean(active?.closest?.('mgl-keyboard, mgl-candidates, .xamt-ime-bar'));
     if (stillInside) return;
+    await commitImeComposition(ime);
+    emitSyncFromElement();
     isFocused.value = false;
     releaseOwnership();
   }, 80);
@@ -299,9 +306,19 @@ function onKeydown(e: KeyboardEvent): void {
   }
   e.preventDefault();
   e.stopImmediatePropagation();
+  void (async () => {
+    await commitImeComposition(ime);
+    emitSyncFromElement();
+    emit('submit');
+  })();
+}
+
+// The form's submit button keeps focus in this field, so commit before the form reads v-model.
+function onFormSubmitCapture(e: Event): void {
+  const form = textareaRef.value?.form;
+  if (!form || e.target !== form || !ime) return;
+  void commitImeComposition(ime);
   emitSyncFromElement();
-  dismissComposition();
-  emit('submit');
 }
 
 function onKeyup(e: KeyboardEvent): void {
@@ -319,6 +336,10 @@ function onKeyup(e: KeyboardEvent): void {
 function onInput(): void {
   emitSyncFromElement();
 }
+
+watch(useBuiltinIme, (enabled) => {
+  if (!enabled && ime) releaseOwnership();
+});
 
 watch(
   () => props.modelValue,
@@ -339,6 +360,7 @@ onMounted(() => {
   el.addEventListener('keydown', onKeydown, true);
   el.addEventListener('keyup', onKeyup, true);
   el.addEventListener('input', onInput);
+  window.addEventListener('submit', onFormSubmitCapture, true);
 
   if (props.autofocus && !props.disabled && !isMobileProfile.value) {
     el.focus();
@@ -353,6 +375,7 @@ onBeforeUnmount(() => {
   el?.removeEventListener('keydown', onKeydown, true);
   el?.removeEventListener('keyup', onKeyup, true);
   el?.removeEventListener('input', onInput);
+  window.removeEventListener('submit', onFormSubmitCapture, true);
   isFocused.value = false;
   releaseOwnership();
 });
@@ -373,10 +396,12 @@ onBeforeUnmount(() => {
       type="button"
       class="xamt-icon-btn bordered xamt-vfield-ime-btn"
       :class="{ active: useBuiltinIme }"
-      title="Switch built-in / system IME (Shift)"
+      :title="useBuiltinIme ? t('imeBuiltinTip') : t('imeSystemTip')"
+      @mousedown.prevent
       @click="toggleIme"
     >
-      {{ useBuiltinIme ? 'MN' : 'SYS' }}
+      <span v-if="useBuiltinIme" class="xamt-ime-glyph">ᠮ</span>
+      <span v-else>SYS</span>
     </button>
 
     <MobileImeBar

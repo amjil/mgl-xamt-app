@@ -96,6 +96,7 @@ func main() {
 		notifier = notifyCli
 	}
 	channelSvc := channel.NewService(pool, msgCli, routesCfg, notifier)
+	serverSvc.SetOnMemberRemoved(channelSvc.InvalidateUserMembership)
 
 	var pushCli *pushclient.Client
 	if cfg.PushEndpoint != "" && cfg.PushServiceToken != "" {

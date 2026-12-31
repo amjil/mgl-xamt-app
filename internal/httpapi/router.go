@@ -517,6 +517,7 @@ func (s *Server) handleToggleReaction(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBatchUsers(w http.ResponseWriter, r *http.Request) {
+	uid, _ := auth.UserIDFromContext(r.Context())
 	var req struct {
 		UserIDs []uuid.UUID `json:"user_ids"`
 	}
@@ -534,10 +535,22 @@ func (s *Server) handleBatchUsers(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rows, err := s.db.Query(r.Context(), `
-		SELECT user_id, username, display_name, avatar_url, status
-		FROM users
-		WHERE user_id = ANY($1)
-	`, req.UserIDs)
+		SELECT u.user_id, u.username, u.display_name, u.avatar_url, u.status
+		FROM users u
+		WHERE u.user_id = ANY($1)
+		  AND (
+		    u.user_id = $2
+		    OR EXISTS (
+		      SELECT 1
+		      FROM server_members m1
+		      JOIN server_members m2 ON m2.server_id = m1.server_id
+		      JOIN servers s ON s.server_id = m1.server_id
+		      WHERE m1.user_id = $2
+		        AND m2.user_id = u.user_id
+		        AND s.archived_at IS NULL
+		    )
+		  )
+	`, req.UserIDs, uid)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return

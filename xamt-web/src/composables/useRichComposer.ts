@@ -1,8 +1,8 @@
-import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue';
 import { createEditorCore, type EditorBlockNode, type MongolianEditorAPI } from 'mongolian-editor';
 import { MglIME, createCustomAdapter, measureCaretRect } from 'mgl-web-ime';
+import { commitImeComposition, useImePreference } from './useImePreference';
 
-const STORAGE_KEY = 'xamt_use_builtin_ime';
 const MARKER_SELECTOR = '.list-marker, .callout-icon, .toggle-arrow, input[type="checkbox"]';
 const ZWSP = '\u200b';
 const EMOJI_SEGMENT_RE =
@@ -58,6 +58,7 @@ interface MglImeInstance {
   keyboardEl?: HTMLElement & { visible?: boolean };
   candidatesEl?: HTMLElement & { visible?: boolean };
   core: {
+    commitCurrent?: (opts?: { addSpaceAfter?: boolean }) => Promise<void> | void;
     dismissComposition?: () => void;
     cancelComposition?: () => void;
   };
@@ -461,9 +462,11 @@ export function useRichComposer(
     initialDisabled?: boolean;
     onSend: () => void;
     onPasteFiles?: (files: File[]) => void;
+    onCursorTextChange?: (textBeforeCaret: string, composition?: string) => void;
+    onBeforeKeydown?: (e: KeyboardEvent) => boolean;
   },
 ) {
-  const useBuiltinIme = ref(localStorage.getItem(STORAGE_KEY) !== 'false');
+  const { useBuiltinIme, setBuiltinIme, toggleBuiltinImePref } = useImePreference();
   const mode = ref<'mongol' | 'latin'>('mongol');
   const isMobileProfile = ref(false);
   const keyboardVisible = ref(false);
@@ -591,10 +594,17 @@ export function useRichComposer(
     syncKeyboardOffset();
   }
 
+  // Sync flush: callers such as toggleEmojiPicker rely on the IME being enabled immediately.
+  watch(
+    useBuiltinIme,
+    () => {
+      applyPreference();
+    },
+    { flush: 'sync' },
+  );
+
   function toggleBuiltinIme(): void {
-    useBuiltinIme.value = !useBuiltinIme.value;
-    localStorage.setItem(STORAGE_KEY, String(useBuiltinIme.value));
-    applyPreference();
+    toggleBuiltinImePref();
   }
 
   let shiftDownAt = 0;
@@ -632,9 +642,7 @@ export function useRichComposer(
     if (!wasTap) return;
 
     if (!useBuiltinIme.value) {
-      useBuiltinIme.value = true;
-      localStorage.setItem(STORAGE_KEY, 'true');
-      applyPreference();
+      setBuiltinIme(true);
     }
   }
 
@@ -647,7 +655,9 @@ export function useRichComposer(
   }
 
   function onEditorKeydown(e: KeyboardEvent): void {
-    if (pendingDisabled || e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+    if (pendingDisabled) return;
+    if (opts.onBeforeKeydown?.(e)) return;
+    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
 
     if (e.shiftKey) {
       e.preventDefault();
@@ -736,9 +746,30 @@ export function useRichComposer(
     }
   }
 
+  function getTextBeforeCaret(): string {
+    if (!adapter) return '';
+    const fn = (adapter as { getTextBeforeCaret?: () => string }).getTextBeforeCaret;
+    return fn ? fn() : '';
+  }
+
+  function notifyCursorText(): void {
+    if (!opts.onCursorTextChange || !adapter) return;
+    opts.onCursorTextChange(getTextBeforeCaret(), ime?.getState().composition ?? '');
+  }
+
+  function onSelectionChange(): void {
+    if (!opts.onCursorTextChange || !adapter) return;
+    if (isEditorFocused() && !pendingDisabled) {
+      notifyCursorText();
+    } else {
+      opts.onCursorTextChange('');
+    }
+  }
+
   function onEditorInput(): void {
     wrapRawEmojisInActiveBlocks();
     syncHasContent();
+    notifyCursorText();
   }
 
   const onKbShow = () => {
@@ -811,6 +842,7 @@ export function useRichComposer(
     window.addEventListener('keydown', onGlobalKeydown, true);
     window.addEventListener('keydown', onDesktopShiftKeydown, true);
     window.addEventListener('keyup', onDesktopShiftKeyup, true);
+    document.addEventListener('selectionchange', onSelectionChange);
 
     adapter = createBlockScopedAdapter(editorContentEl, editorApi);
     ime = new MglIME({
@@ -825,8 +857,17 @@ export function useRichComposer(
         if (ev.type === 'keydown') {
           const ke = ev as KeyboardEvent;
           if (ke.metaKey || ke.ctrlKey) return false;
+          // The IME listens on window capture, ahead of onEditorKeydown.
+          if (opts.onBeforeKeydown?.(ke)) return false;
           const st = ime?.getState();
           const isComposing = Boolean(st?.composing && st.composition.length > 0);
+          // The desktop IME neither maps '@' in Mongolian mode nor lets it through natively.
+          if (opts.onCursorTextChange && ke.key === '@' && st?.mode === 'mongol') {
+            ke.preventDefault();
+            dismissImeComposition();
+            (adapter as { insertText?: (text: string) => void } | null)?.insertText?.('@');
+            return false;
+          }
           if (!isComposing && (ke.key === 'Enter' || ke.key === 'Tab')) {
             return false;
           }
@@ -841,6 +882,11 @@ export function useRichComposer(
       mode.value = next;
     });
     ime.on('state', () => {
+      if (opts.onCursorTextChange && isEditorFocused()) {
+        requestAnimationFrame(() => {
+          if (isEditorFocused()) notifyCursorText();
+        });
+      }
       if (isMobileProfile.value && keyboardVisible.value) {
         syncKeyboardOffset();
         scheduleSyncOffset();
@@ -882,6 +928,7 @@ export function useRichComposer(
     window.removeEventListener('keydown', onGlobalKeydown, true);
     window.removeEventListener('keydown', onDesktopShiftKeydown, true);
     window.removeEventListener('keyup', onDesktopShiftKeyup, true);
+    document.removeEventListener('selectionchange', onSelectionChange);
     ime?.keyboardEl?.removeEventListener('mgl-ime-keyboard-show', onKbShow);
     ime?.keyboardEl?.removeEventListener('mgl-ime-keyboard-hide', onKbHide);
     overlayObserver?.disconnect();
@@ -916,9 +963,7 @@ export function useRichComposer(
       if (pendingDisabled || !ime) return;
       if (isMobileProfile.value) {
         if (!useBuiltinIme.value) {
-          useBuiltinIme.value = true;
-          localStorage.setItem(STORAGE_KEY, 'true');
-          applyPreference();
+          setBuiltinIme(true);
           const active = document.activeElement as HTMLElement | null;
           if (active && editorContentEl?.contains(active)) {
             active.blur();
@@ -934,5 +979,24 @@ export function useRichComposer(
     },
     hideKeyboard,
     toggleKeyboard,
+    commitPending: () => commitImeComposition(ime),
+    getBlocksSnapshot: (): EditorBlockNode[] => editorApi?.getBlocks() ?? [],
+    setBlocksSnapshot: (blocks: EditorBlockNode[]) => {
+      dismissImeComposition();
+      const safeBlocks =
+        blocks.length > 0 ? blocks : [{ type: 'paragraph', html: '', text: '', children: [] }];
+      editorApi?.setBlocks(safeBlocks, { resetHistory: true });
+      hasContent.value = collectPlainText(safeBlocks).length > 0;
+      syncMobileInputMode();
+    },
+    getTextBeforeCaret,
+    replaceBeforeCaret: (deleteLen: number, text: string) => {
+      dismissImeComposition();
+      const fn = (adapter as { replaceBeforeCaret?: (d: number, s: string) => void } | null)
+        ?.replaceBeforeCaret;
+      fn?.(deleteLen, text);
+      syncHasContent();
+      notifyCursorText();
+    },
   };
 }

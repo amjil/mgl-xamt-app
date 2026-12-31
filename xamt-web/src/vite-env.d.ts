@@ -42,6 +42,7 @@ declare module "mgl-web-ime" {
     on(event: string, handler: (payload: unknown) => void): () => void
     destroy(): void
     core: {
+      commitCurrent?(opts?: { addSpaceAfter?: boolean }): Promise<void> | void
       dismissComposition?(): void
       cancelComposition?: () => void
       enable(): void

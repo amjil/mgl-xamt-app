@@ -101,7 +101,7 @@ func (h *OAuthHandler) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	cookieRaw, _ := json.Marshal(pkceCookiePayload{State: state, Verifier: verifier, Next: next})
 	cookieEnc, err := encryptAESGCM(h.encKey, string(cookieRaw))
 	if err != nil {
-		http.Error(w, `{"error":"internal error"}`, http.StatusInternalServerError)
+		writeAuthErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
 
@@ -139,48 +139,48 @@ func (h *OAuthHandler) HandleCallback(w http.ResponseWriter, r *http.Request) {
 
 	stateCookie, err := r.Cookie(OAuthStateCookie)
 	if err != nil || stateCookie.Value == "" {
-		http.Error(w, `{"error":"missing oauth state"}`, http.StatusBadRequest)
+		writeAuthErr(w, http.StatusBadRequest, "missing oauth state")
 		return
 	}
 	clearCookie(w, OAuthStateCookie, h.cfg.SecureCookie)
 
 	plainState, err := decryptAESGCM(h.encKey, stateCookie.Value)
 	if err != nil {
-		http.Error(w, `{"error":"invalid oauth state"}`, http.StatusBadRequest)
+		writeAuthErr(w, http.StatusBadRequest, "invalid oauth state")
 		return
 	}
 	var pkce pkceCookiePayload
 	if err := json.Unmarshal([]byte(plainState), &pkce); err != nil || pkce.State != r.URL.Query().Get("state") {
-		http.Error(w, `{"error":"state mismatch"}`, http.StatusBadRequest)
+		writeAuthErr(w, http.StatusBadRequest, "state mismatch")
 		return
 	}
 
 	code := strings.TrimSpace(r.URL.Query().Get("code"))
 	if code == "" {
-		http.Error(w, `{"error":"missing authorization code"}`, http.StatusBadRequest)
+		writeAuthErr(w, http.StatusBadRequest, "missing authorization code")
 		return
 	}
 
 	tok, err := h.exchangeCode(r.Context(), code, pkce.Verifier)
 	if err != nil {
-		http.Error(w, `{"error":"token exchange failed"}`, http.StatusBadGateway)
+		writeAuthErr(w, http.StatusBadGateway, "token exchange failed")
 		return
 	}
 
 	profile, err := h.fetchUserInfo(r.Context(), tok.AccessToken)
 	if err != nil {
-		http.Error(w, `{"error":"userinfo failed"}`, http.StatusBadGateway)
+		writeAuthErr(w, http.StatusBadGateway, "userinfo failed")
 		return
 	}
 
 	if err := h.upsertUser(r.Context(), profile); err != nil {
-		http.Error(w, `{"error":"save user failed"}`, http.StatusInternalServerError)
+		writeAuthErr(w, http.StatusInternalServerError, "save user failed")
 		return
 	}
 
 	rawSession := randomURLToken(32)
 	if err := h.saveSession(r.Context(), rawSession, profile.UserID, tok); err != nil {
-		http.Error(w, `{"error":"save session failed"}`, http.StatusInternalServerError)
+		writeAuthErr(w, http.StatusInternalServerError, "save session failed")
 		return
 	}
 
@@ -199,9 +199,12 @@ func (h *OAuthHandler) HandleCallback(w http.ResponseWriter, r *http.Request) {
 
 // HandleSession returns the current user profile and a fresh mgl-id access token (auto-refreshing if near expiry).
 func (h *OAuthHandler) HandleSession(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+
 	c, err := r.Cookie(SessionCookieName)
 	if err != nil || c.Value == "" {
-		http.Error(w, `{"error":"unauthenticated"}`, http.StatusUnauthorized)
+		writeAuthErr(w, http.StatusUnauthorized, "unauthenticated")
 		return
 	}
 
@@ -225,18 +228,18 @@ func (h *OAuthHandler) HandleSession(w http.ResponseWriter, r *http.Request) {
 	)
 	if errors.Is(err, pgx.ErrNoRows) || time.Now().UTC().After(sessionExp) || user.Status != "active" {
 		clearCookie(w, SessionCookieName, h.cfg.SecureCookie)
-		http.Error(w, `{"error":"unauthenticated"}`, http.StatusUnauthorized)
+		writeAuthErr(w, http.StatusUnauthorized, "unauthenticated")
 		return
 	}
 	if err != nil {
-		http.Error(w, `{"error":"internal error"}`, http.StatusInternalServerError)
+		writeAuthErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
 
 	accessToken, err := decryptAESGCM(h.encKey, accessEnc)
 	if err != nil {
 		clearCookie(w, SessionCookieName, h.cfg.SecureCookie)
-		http.Error(w, `{"error":"invalid session"}`, http.StatusUnauthorized)
+		writeAuthErr(w, http.StatusUnauthorized, "invalid session")
 		return
 	}
 
@@ -254,7 +257,7 @@ func (h *OAuthHandler) HandleSession(w http.ResponseWriter, r *http.Request) {
 	// Never return an already-expired access token (e.g. when no refresh token exists or refresh failed).
 	if time.Now().UTC().After(accessExp) {
 		clearCookie(w, SessionCookieName, h.cfg.SecureCookie)
-		http.Error(w, `{"error":"session expired"}`, http.StatusUnauthorized)
+		writeAuthErr(w, http.StatusUnauthorized, "session expired")
 		return
 	}
 
@@ -401,6 +404,8 @@ func (h *OAuthHandler) fetchUserInfo(ctx context.Context, accessToken string) (U
 		Sub               string `json:"sub"`
 		PreferredUsername string `json:"preferred_username"`
 		Name              string `json:"name"`
+		Picture           string `json:"picture"`
+		AvatarURL         string `json:"avatar_url"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
 		return UserProfile{}, err
@@ -413,25 +418,46 @@ func (h *OAuthHandler) fetchUserInfo(ctx context.Context, accessToken string) (U
 	if display == "" {
 		display = raw.PreferredUsername
 	}
+	avatarURL := sanitizeAvatarURL(raw.AvatarURL)
+	if avatarURL == "" {
+		avatarURL = sanitizeAvatarURL(raw.Picture)
+	}
 	return UserProfile{
 		UserID:      uid,
 		Username:    raw.PreferredUsername,
 		DisplayName: display,
+		AvatarURL:   avatarURL,
 		Status:      "active",
 	}, nil
 }
 
 func (h *OAuthHandler) upsertUser(ctx context.Context, u UserProfile) error {
 	_, err := h.db.Exec(ctx, `
-		INSERT INTO users (user_id, username, display_name, status, updated_at)
-		VALUES ($1, $2, $3, 'active', NOW())
+		INSERT INTO users (user_id, username, display_name, avatar_url, status, updated_at)
+		VALUES ($1, $2, $3, $4, 'active', NOW())
 		ON CONFLICT (user_id) DO UPDATE
 		SET username = EXCLUDED.username,
 		    display_name = EXCLUDED.display_name,
+		    avatar_url = COALESCE(NULLIF(EXCLUDED.avatar_url, ''), users.avatar_url),
 		    status = 'active',
 		    updated_at = NOW()
-	`, u.UserID, u.Username, u.DisplayName)
+	`, u.UserID, u.Username, u.DisplayName, u.AvatarURL)
 	return err
+}
+
+func sanitizeAvatarURL(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" || len(s) > 2048 {
+		return ""
+	}
+	if strings.HasPrefix(s, "/") && !strings.HasPrefix(s, "//") {
+		return s
+	}
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return ""
+	}
+	return s
 }
 
 func (h *OAuthHandler) saveSession(ctx context.Context, rawSession string, userID uuid.UUID, tok tokenResponse) error {
@@ -528,9 +554,31 @@ func sha256Hex(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func writeAuthErr(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
+
 func sanitizeNext(next string) string {
-	if next == "" || !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") {
+	next = strings.TrimSpace(next)
+	if next == "" || len(next) > 2000 {
 		return "/"
+	}
+	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") {
+		return "/"
+	}
+	if strings.ContainsAny(next, "\\\r\n\t\x00") {
+		return "/"
+	}
+	u, err := url.Parse(next)
+	if err != nil || u.Scheme != "" || u.Host != "" {
+		return "/"
+	}
+	for _, seg := range strings.Split(u.Path, "/") {
+		if seg == ".." {
+			return "/"
+		}
 	}
 	return next
 }

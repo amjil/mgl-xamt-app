@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '../i18n/mn';
+
 defineProps<{
   visible: boolean;
   useBuiltinIme: boolean;
@@ -23,18 +25,18 @@ const emit = defineEmits<{
         type="button"
         class="xamt-ime-bar__toggle"
         :class="{ 'is-active': useBuiltinIme }"
-        :title="useBuiltinIme ? 'Switch to system IME' : 'Switch to built-in Mongolian IME'"
+        :title="useBuiltinIme ? t('imeBuiltinTip') : t('imeSystemTip')"
         @pointerdown.prevent
         @click="emit('toggleIme')"
       >
-        {{ useBuiltinIme ? 'MN' : 'SYS' }}
+        {{ useBuiltinIme ? 'ᠮ' : 'SYS' }}
       </button>
 
       <button
         type="button"
         class="xamt-ime-bar__close"
-        aria-label="Hide keyboard"
-        title="Hide keyboard"
+        :aria-label="t('hideKeyboard')"
+        :title="t('hideKeyboard')"
         @pointerdown.prevent
         @click="emit('close')"
       >

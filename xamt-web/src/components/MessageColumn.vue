@@ -5,6 +5,7 @@ import { extractVoiceMeta, formatVoiceDuration, isVoiceAttachment, type UIMessag
 import type { ReactionsMap, ReplyRef, UserProfile } from '../api/xamt';
 import { renderSafeRichHtml } from '../utils/richHtml';
 import { isRecallWindowOpen } from '../utils/recallWindow';
+import { t } from '../i18n/mn';
 import VoiceMessageBubble from './VoiceMessageBubble.vue';
 
 const AVATAR_PALETTE = ['#2563eb', '#4f46e5', '#0284c7', '#7c3aed', '#0d9488', '#3b82f6'];
@@ -58,7 +59,7 @@ const isRecalled = computed(() => Boolean(props.message.deleted_at));
 const authorLabel = computed(() => {
   if (isNotice.value) {
     const src = props.message.content?.source;
-    return typeof src === 'string' && src ? src.toUpperCase() : 'SYSTEM';
+    return typeof src === 'string' && src ? src.toUpperCase() : t('system');
   }
   return props.author?.display_name || props.author?.username || props.message.sender_id.slice(0, 8);
 });
@@ -120,7 +121,7 @@ const safeNoticeLink = computed(() => {
 
 const noticeLinkLabel = computed(() => {
   const lbl = props.message.content?.link_label;
-  return typeof lbl === 'string' && lbl.trim() ? lbl : 'ᠨᠡᠭᠡᠭᠡᠬᠦ';
+  return typeof lbl === 'string' && lbl.trim() ? lbl : t('open');
 });
 
 const timeText = computed(() => {
@@ -286,7 +287,7 @@ async function downloadFile(attId?: string): Promise<void> {
         type="button"
         class="xamt-icon-btn"
         style="min-width: 1.7rem; height: 1.7rem;"
-        title="ᠬᠠᠷᠢᠭᠤᠯᠬᠤ (Reply)"
+        :title="t('reply')"
         @click="triggerReply"
       >
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -300,7 +301,7 @@ async function downloadFile(attId?: string): Promise<void> {
         type="button"
         class="xamt-icon-btn"
         style="min-width: 1.7rem; height: 1.7rem;"
-        title="ᠬᠠᠭᠤᠯᠬᠤ (Copy)"
+        :title="t('copy')"
         @click="emit('copy', plainText)"
       >
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -314,7 +315,7 @@ async function downloadFile(attId?: string): Promise<void> {
         type="button"
         class="xamt-icon-btn danger"
         style="min-width: 1.7rem; height: 1.7rem;"
-        title="ᠪᠤᠴᠠᠭᠠᠬᠤ (Recall)"
+        :title="t('recall')"
         @click="emit('recall', message.message_id)"
       >
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -330,8 +331,19 @@ async function downloadFile(attId?: string): Promise<void> {
       <div v-if="isNotice" class="xamt-notice-icon" :class="{ 'is-alert': isAlertNotice }">
         {{ isAlertNotice ? '⚑' : '⚡' }}
       </div>
-      <div v-else-if="showHeader" class="xamt-avatar xamt-avatar--msg" :style="{ background: avatarColor }">
-        {{ authorInitial }}
+      <div
+        v-else-if="showHeader"
+        class="xamt-avatar xamt-avatar--msg"
+        :style="author?.avatar_url ? undefined : { background: avatarColor }"
+      >
+        <img
+          v-if="author?.avatar_url"
+          :src="author.avatar_url"
+          class="xamt-avatar-img"
+          alt=""
+          loading="lazy"
+        />
+        <span v-else>{{ authorInitial }}</span>
       </div>
       <span v-else class="xamt-msg-time xamt-msg-time--hover">{{ timeText }}</span>
     </div>
@@ -352,14 +364,14 @@ async function downloadFile(attId?: string): Promise<void> {
 
       <!-- Author + sideways timestamp column -->
       <header v-if="showHeader" class="xamt-msg-header">
-        <span v-if="isNotice" class="xamt-notice-badge">{{ authorLabel }}</span>
+        <span v-if="isNotice" class="xamt-notice-badge" :class="{ 'mn-text': authorLabel === t('system') }">{{ authorLabel }}</span>
         <span v-else class="xamt-msg-author mn-text">{{ authorLabel }}</span>
         <time class="xamt-msg-time" :datetime="message.created_at">{{ timeText }}</time>
       </header>
 
       <!-- Recalled tombstone -->
       <p v-if="isRecalled" class="xamt-msg-recalled mn-text">
-        〈 ᠪᠤᠴᠠᠭᠠᠭᠳᠠᠪᠠ 〉
+        {{ t('recalled') }}
       </p>
 
       <template v-else>
@@ -389,7 +401,7 @@ async function downloadFile(attId?: string): Promise<void> {
               class="xamt-read-more-btn mn-text"
               @click.stop="expanded = !expanded"
             >
-              {{ expanded ? 'ᠬᠤᠷᠢᠶᠠᠬᠤ' : 'ᠳᠡᠯᠭᠡᠷᠡᠩᠭᠦᠢ' }}
+              {{ expanded ? t('collapse') : t('expand') }}
             </button>
           </div>
         </div>
@@ -448,7 +460,7 @@ async function downloadFile(attId?: string): Promise<void> {
         <!-- Non-image or unavailable attachments -->
         <template v-for="att in otherAttachments" :key="att.attachment_id || att.storage_file_id">
           <span v-if="att.metadata?.unavailable" class="xamt-msg-recalled mn-text">
-            〈 ᠹᠠᠢᠯ ᠤᠰᠠᠳᠬᠠᠭᠳᠠᠪᠠ 〉
+            {{ t('fileDeleted') }}
           </span>
           <button
             v-else-if="att.attachment_id"
@@ -483,10 +495,10 @@ async function downloadFile(attId?: string): Promise<void> {
           <button
             v-else-if="message.delivery_status === 'failed' && message.client_message_id"
             type="button"
-            class="xamt-icon-btn bordered danger"
+            class="xamt-icon-btn bordered danger xamt-retry-btn mn-text"
             @click.stop="emit('retry', message.client_message_id)"
           >
-            Retry
+            {{ t('retry') }}
           </button>
         </div>
       </template>

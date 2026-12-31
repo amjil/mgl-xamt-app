@@ -5,19 +5,19 @@ import type {
   EffectivePrefState,
   NotificationDrawerMode,
 } from '../composables/useNotifications';
+import { t } from '../i18n/mn';
 
 interface PrefTypeMeta {
   type: string;
   label: string;
-  code: string;
 }
 
 const XAMT_NOTIFICATION_TYPES: PrefTypeMeta[] = [
-  { type: 'message.new', label: 'ᠰᠢᠨ᠎ᠡ ᠮᠡᠳᠡᠭᠡ', code: 'message.new' },
-  { type: 'message.mention', label: '@ ᠳᠤᠷᠠᠳᠬᠤ', code: 'message.mention' },
-  { type: 'message.reply', label: 'ᠬᠠᠷᠢᠭᠤᠯᠬᠤ', code: 'message.reply' },
-  { type: 'channel.notice', label: 'ᠰᠤᠪᠠᠭ\u202Fᠤᠨ ᠮᠡᠳᠡᠭᠳᠡᠯ', code: 'channel.notice' },
-  { type: 'conversation.invite', label: 'ᠤᠷᠢᠯᠭ᠎ᠠ', code: 'conversation.invite' },
+  { type: 'message.new', label: 'ᠰᠢᠨ᠎ᠡ ᠮᠡᠳᠡᠭᠡ' },
+  { type: 'message.mention', label: t('mentionHeading') },
+  { type: 'message.reply', label: t('reply') },
+  { type: 'channel.notice', label: 'ᠰᠤᠪᠠᠭ\u202Fᠤᠨ ᠮᠡᠳᠡᠭᠳᠡᠯ' },
+  { type: 'conversation.invite', label: t('invite') },
 ];
 
 const props = defineProps<{
@@ -100,11 +100,11 @@ function formatShortTime(iso: string): string {
 </script>
 
 <template>
-  <aside class="xamt-notif-drawer" aria-label="Notifications">
+  <aside class="xamt-notif-drawer" :aria-label="t('notifications')">
     <!-- Column 1: Vertical header -->
     <header class="xamt-notif-header">
       <span class="xamt-notif-heading mn-text">
-        {{ mode === 'preferences' ? 'ᠲᠣᠬᠢᠷᠠᠭᠤᠯᠭ᠎ᠠ' : 'ᠮᠡᠳᠡᠭᠳᠡᠯ' }}
+        {{ mode === 'preferences' ? t('settings') : t('notifications') }}
       </span>
       <span v-if="mode === 'inbox' && totalUnread > 0" class="xamt-member-count">
         {{ totalUnread > 99 ? '99+' : totalUnread }}
@@ -115,7 +115,7 @@ function formatShortTime(iso: string): string {
           v-if="mode === 'inbox'"
           type="button"
           class="xamt-icon-btn"
-          title="Mark all as read"
+          :title="t('markAllRead')"
           :disabled="totalUnread === 0"
           @click="emit('markAllRead')"
         >
@@ -129,7 +129,7 @@ function formatShortTime(iso: string): string {
           type="button"
           class="xamt-icon-btn"
           :class="{ active: mode === 'preferences' }"
-          :title="mode === 'preferences' ? 'Back to inbox' : 'Notification preferences'"
+          :title="mode === 'preferences' ? t('notifications') : t('settings')"
           :aria-pressed="mode === 'preferences'"
           @click="emit('setMode', mode === 'preferences' ? 'inbox' : 'preferences')"
         >
@@ -142,7 +142,7 @@ function formatShortTime(iso: string): string {
           </svg>
         </button>
 
-        <button type="button" class="xamt-icon-btn" aria-label="Close" @click="emit('close')">
+        <button type="button" class="xamt-icon-btn" :aria-label="t('close')" @click="emit('close')">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
             <line x1="18" y1="6" x2="6" y2="18" />
             <line x1="6" y1="6" x2="18" y2="18" />
@@ -154,8 +154,8 @@ function formatShortTime(iso: string): string {
     <!-- Mode A: Xamt Notification Inbox -->
     <template v-if="mode === 'inbox'">
       <div class="xamt-notif-list" data-mn-scroll-x>
-        <div v-if="loading" class="xamt-notif-empty mn-text">ᠠᠴᠢᠶᠠᠯᠠᠵᠤ ᠪᠠᠢᠨ᠎ᠠ…</div>
-        <div v-else-if="items.length === 0" class="xamt-notif-empty mn-text">ᠮᠡᠳᠡᠭᠳᠡᠯ ᠦᠭᠡᠢ</div>
+        <div v-if="loading" class="xamt-notif-empty mn-text">{{ t('loading') }}</div>
+        <div v-else-if="items.length === 0" class="xamt-notif-empty mn-text">{{ t('noNotifications') }}</div>
 
         <article
           v-for="item in items"
@@ -170,7 +170,7 @@ function formatShortTime(iso: string): string {
             <button
               type="button"
               class="xamt-notif-del"
-              title="Delete"
+              :title="t('delete')"
               @click.stop="emit('deleteItem', item)"
             >
               ×
@@ -200,7 +200,7 @@ function formatShortTime(iso: string): string {
           :disabled="loadingMore"
           @click="emit('loadMore')"
         >
-          {{ loadingMore ? '…' : 'ᠨᠡᠮᠡᠵᠦ ᠦᠵᠡᠬᠦ' }}
+          {{ loadingMore ? '…' : t('loadMore') }}
         </button>
       </div>
     </template>
@@ -210,19 +210,19 @@ function formatShortTime(iso: string): string {
       <div class="xamt-notif-list xamt-pref-list" data-mn-scroll-x>
         <section class="xamt-pref-card is-device-push">
           <div class="xamt-pref-card-head">
-            <span class="xamt-pref-badge">WEB PUSH</span>
-            <h4 class="xamt-pref-title mn-text">ᠲᠥᠬᠥᠭᠡᠷᠦᠮᠵᠢ ᠶᠢᠨ ᠲᠦᠯᠬᠢᠯᠲᠡ</h4>
+            <span class="xamt-pref-badge mn-text">{{ t('pushBadge') }}</span>
+            <h4 class="xamt-pref-title mn-text">{{ t('devicePushTitle') }}</h4>
           </div>
 
           <div class="xamt-pref-switches">
-            <p v-if="isIosSafari && !isStandalone" class="xamt-pref-note">
-              iOS: Share → Add to Home Screen
+            <p v-if="isIosSafari && !isStandalone" class="xamt-pref-note mn-text">
+              {{ t('pushIosHint') }}
             </p>
-            <p v-else-if="!pushSupported" class="xamt-pref-note">
-              Push unsupported
+            <p v-else-if="!pushSupported" class="xamt-pref-note mn-text">
+              {{ t('pushUnsupported') }}
             </p>
-            <p v-else-if="!pushServerEnabled" class="xamt-pref-note">
-              mgl-push not configured
+            <p v-else-if="!pushServerEnabled" class="xamt-pref-note mn-text">
+              {{ t('pushNotConfigured') }}
             </p>
             <button
               v-else
@@ -234,15 +234,15 @@ function formatShortTime(iso: string): string {
               @click="emit('togglePush')"
             >
               <span class="xamt-pref-row-label mn-text">
-                {{ pushSubscribed ? 'ᠨᠡᠭᠡᠭᠡᠯᠲᠡᠲᠡᠢ' : 'ᠬᠠᠭᠠᠯᠲᠠᠲᠠᠢ' }}
+                {{ pushSubscribed ? t('switchOn') : t('switchOff') }}
               </span>
               <span class="xamt-switch" :class="{ 'is-on': pushSubscribed }">
                 <span class="xamt-switch-thumb" />
               </span>
             </button>
 
-            <p v-if="pushPermission === 'denied'" class="xamt-sheet-error">
-              Permission blocked
+            <p v-if="pushPermission === 'denied'" class="xamt-sheet-error mn-text">
+              {{ t('pushBlocked') }}
             </p>
             <p v-if="pushError" class="xamt-sheet-error" role="alert">
               {{ pushError }}
@@ -254,7 +254,7 @@ function formatShortTime(iso: string): string {
               class="xamt-vbtn primary mn-text xamt-pwa-install-btn"
               @click="emit('installApp')"
             >
-              ᠠᠫᠫ ᠰᠠᠭᠤᠯᠭᠠᠬᠤ
+              {{ t('installApp') }}
             </button>
           </div>
         </section>
@@ -264,15 +264,15 @@ function formatShortTime(iso: string): string {
         </p>
 
         <div v-if="prefsLoading" class="xamt-notif-empty mn-text">
-          ᠠᠴᠢᠶᠠᠯᠠᠵᠤ ᠪᠠᠢᠨ᠎ᠠ…
+          {{ t('loading') }}
         </div>
 
         <template v-else>
           <!-- Wildcard '*' master toggle card -->
           <section class="xamt-pref-card is-master">
             <div class="xamt-pref-card-head">
-              <span class="xamt-pref-badge">XAMT · *</span>
-              <h4 class="xamt-pref-title mn-text">ᠪᠦᠬᠦ ᠮᠡᠳᠡᠭᠳᠡᠯ</h4>
+              <span class="xamt-pref-badge mn-text">{{ t('allNotificationsBadge') }}</span>
+              <h4 class="xamt-pref-title mn-text">{{ t('allNotificationsTitle') }}</h4>
             </div>
 
             <div class="xamt-pref-switches">
@@ -284,7 +284,7 @@ function formatShortTime(iso: string): string {
                 :disabled="isSaving('*')"
                 @click="onToggleInbox('*', appMasterState)"
               >
-                <span class="xamt-pref-row-label mn-text">ᠬᠠᠢᠷᠴᠠᠭ</span>
+                <span class="xamt-pref-row-label mn-text">{{ t('prefInbox') }}</span>
                 <span class="xamt-switch" :class="{ 'is-on': appMasterState.inboxEnabled }">
                   <span class="xamt-switch-thumb" />
                 </span>
@@ -299,7 +299,7 @@ function formatShortTime(iso: string): string {
                 :disabled="!appMasterState.inboxEnabled || isSaving('*')"
                 @click="onTogglePush('*', appMasterState)"
               >
-                <span class="xamt-pref-row-label mn-text">ᠲᠦᠯᠬᠢᠯᠲᠡ</span>
+                <span class="xamt-pref-row-label mn-text">{{ t('prefPush') }}</span>
                 <span
                   class="xamt-switch"
                   :class="{ 'is-on': appMasterState.inboxEnabled && appMasterState.pushEnabled }"
@@ -321,13 +321,12 @@ function formatShortTime(iso: string): string {
             }"
           >
             <div class="xamt-pref-card-head">
-              <span class="xamt-pref-code">{{ meta.code }}</span>
               <h4 class="xamt-pref-title mn-text">{{ meta.label }}</h4>
               <span
                 v-if="resolvePreference(meta.type).mandatory"
                 class="xamt-pref-lock mn-text"
               >
-                ᠬᠠᠭᠠᠵᠤ ᠪᠣᠯᠬᠤ ᠦᠭᠡᠢ
+                {{ t('prefMandatory') }}
               </span>
               <span
                 v-else-if="resolvePreference(meta.type).inherited"
@@ -346,7 +345,7 @@ function formatShortTime(iso: string): string {
                 :disabled="resolvePreference(meta.type).mandatory || isSaving(meta.type)"
                 @click="onToggleInbox(meta.type, resolvePreference(meta.type))"
               >
-                <span class="xamt-pref-row-label mn-text">ᠬᠠᠢᠷᠴᠠᠭ</span>
+                <span class="xamt-pref-row-label mn-text">{{ t('prefInbox') }}</span>
                 <span
                   class="xamt-switch"
                   :class="{
@@ -374,7 +373,7 @@ function formatShortTime(iso: string): string {
                 "
                 @click="onTogglePush(meta.type, resolvePreference(meta.type))"
               >
-                <span class="xamt-pref-row-label mn-text">ᠲᠦᠯᠬᠢᠯᠲᠡ</span>
+                <span class="xamt-pref-row-label mn-text">{{ t('prefPush') }}</span>
                 <span
                   class="xamt-switch"
                   :class="{

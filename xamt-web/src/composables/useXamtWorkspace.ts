@@ -100,7 +100,8 @@ export function useXamtWorkspace(
   const lastReadByConv = reactive<Record<string, string>>(loadReadCursors(currentUser.user_id));
   const grantCache = new Map<string, CachedGrant>();
   const reactionsByMsg = reactive<Record<string, ReactionsMap>>({});
-  const fetchedReactionMsgs = new Set<string>();
+  const REACTION_TTL_MS = 15_000;
+  const fetchedReactionAt = new Map<string, number>();
 
   interface PendingNotifyEntry {
     serverId: string;
@@ -169,6 +170,9 @@ export function useXamtWorkspace(
   onScopeDispose(() => {
     offNotifyMsgNew();
     pendingNotifies.clear();
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onVisibilityRefresh);
+    }
   });
 
   let serverSelectSeq = 0;
@@ -305,21 +309,60 @@ export function useXamtWorkspace(
     }
   }
 
-  async function ensureReactionsLoaded(channelId: string, messageIds: string[]): Promise<void> {
-    const missing = Array.from(new Set(messageIds)).filter(
-      (id) => id && !fetchedReactionMsgs.has(`${channelId}:${id}`),
-    );
-    if (missing.length === 0) return;
-    for (const id of missing) fetchedReactionMsgs.add(`${channelId}:${id}`);
+  async function ensureReactionsLoaded(
+    channelId: string,
+    messageIds: string[],
+    force = false,
+  ): Promise<void> {
+    const now = Date.now();
+    const targetIds = Array.from(new Set(messageIds)).filter((id) => {
+      if (!id) return false;
+      if (force) return true;
+      const last = fetchedReactionAt.get(`${channelId}:${id}`) ?? 0;
+      return now - last >= REACTION_TTL_MS;
+    });
+    if (targetIds.length === 0) return;
+
+    const batch = targetIds.slice(-200);
+    for (const id of batch) fetchedReactionAt.set(`${channelId}:${id}`, now);
     try {
-      const map = await api.batchReactions(channelId, missing.slice(0, 200));
-      for (const id of missing) {
+      const map = await api.batchReactions(channelId, batch);
+      for (const id of batch) {
         reactionsByMsg[id] = map[id] ?? {};
       }
     } catch {
-      for (const id of missing) fetchedReactionMsgs.delete(`${channelId}:${id}`);
+      for (const id of batch) fetchedReactionAt.delete(`${channelId}:${id}`);
     }
   }
+
+  function refreshActiveReactions(force = false): void {
+    const ch = activeChannel.value;
+    if (!ch) return;
+    const sentIds = displayedMessages.value
+      .filter((m) => m.delivery_status === 'sent' && !m.deleted_at)
+      .map((m) => m.message_id);
+    if (sentIds.length > 0) {
+      void ensureReactionsLoaded(ch.channel_id, sentIds, force);
+    }
+  }
+
+  const onVisibilityRefresh = () => {
+    if (document.visibilityState === 'visible') {
+      refreshActiveReactions(true);
+    }
+  };
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibilityRefresh);
+  }
+
+  watch(
+    () => messaging.connectionState.value,
+    (next, prev) => {
+      if (next === 'connected' && prev && prev !== 'connected') {
+        refreshActiveReactions(true);
+      }
+    },
+  );
 
   async function toggleReaction(messageId: string, emoji: string): Promise<void> {
     const channelId = activeChannelId.value;
@@ -588,6 +631,7 @@ export function useXamtWorkspace(
     await messaging.openConversation(ch.messaging_conversation_id);
     if (seq !== channelSelectSeq) return;
     markConversationRead(ch.messaging_conversation_id);
+    refreshActiveReactions(true);
   }
 
   async function createServer(name: string, description = ''): Promise<void> {

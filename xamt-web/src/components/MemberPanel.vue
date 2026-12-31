@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ServerMember } from '../api/xamt';
+import { t } from '../i18n/mn';
 
 const PALETTE = ['#2563eb', '#4f46e5', '#0284c7', '#7c3aed', '#0d9488'];
 
@@ -43,11 +44,11 @@ function canKick(m: ServerMember): boolean {
 </script>
 
 <template>
-  <aside class="xamt-member-panel" aria-label="Server members">
+  <aside class="xamt-member-panel" :aria-label="t('members')">
     <div class="xamt-member-header">
-      <span class="mn-text">ᠭᠡᠰᠢᠭᠦᠳ</span>
+      <span class="mn-text">{{ t('members') }}</span>
       <span class="xamt-member-count">{{ members.length }}</span>
-      <button type="button" class="xamt-icon-btn xamt-member-close" aria-label="Close" @click="emit('close')">
+      <button type="button" class="xamt-icon-btn xamt-member-close" :aria-label="t('close')" @click="emit('close')">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
           <line x1="18" y1="6" x2="6" y2="18" />
           <line x1="6" y1="6" x2="18" y2="18" />
@@ -59,9 +60,16 @@ function canKick(m: ServerMember): boolean {
       <div v-for="m in members" :key="m.user_id" class="xamt-member-row">
         <div
           class="xamt-avatar xamt-avatar--msg xamt-member-avatar"
-          :style="{ background: colorFor(m.user_id) }"
+          :style="m.avatar_url ? undefined : { background: colorFor(m.user_id) }"
         >
-          {{ initialFor(m) }}
+          <img
+            v-if="m.avatar_url"
+            :src="m.avatar_url"
+            class="xamt-avatar-img"
+            alt=""
+            loading="lazy"
+          />
+          <span v-else>{{ initialFor(m) }}</span>
         </div>
 
         <span
@@ -71,7 +79,9 @@ function canKick(m: ServerMember): boolean {
           {{ displayLabel(m) }}
         </span>
 
-        <span v-if="m.role !== 'member'" class="xamt-role-tag" :class="`is-${m.role}`">{{ m.role }}</span>
+        <span v-if="m.role !== 'member'" class="xamt-role-tag mn-text" :class="`is-${m.role}`">
+          {{ m.role === 'owner' ? t('roleOwner') : t('roleAdmin') }}
+        </span>
 
         <div
           v-if="m.user_id === currentUserId || (myRole === 'owner' && m.role !== 'owner') || canKick(m)"
@@ -82,7 +92,7 @@ function canKick(m: ServerMember): boolean {
             type="button"
             class="xamt-icon-btn xamt-member-action-btn"
             :disabled="busy"
-            title="ᠨᠡᠷ᠎ᠡ ᠵᠠᠰᠠᠬᠤ (Edit Server Nickname)"
+            :title="t('editNickname')"
             @click="emit('editNickname')"
           >
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -97,7 +107,7 @@ function canKick(m: ServerMember): boolean {
             class="xamt-icon-btn xamt-member-action-btn"
             :class="{ active: m.role === 'admin' }"
             :disabled="busy"
-            :title="m.role === 'admin' ? 'Demote to member' : 'Promote to admin'"
+            :title="m.role === 'admin' ? t('demoteMember') : t('promoteAdmin')"
             @click="emit('toggleAdmin', m)"
           >
             <svg v-if="m.role === 'admin'" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
@@ -114,7 +124,7 @@ function canKick(m: ServerMember): boolean {
             type="button"
             class="xamt-icon-btn danger xamt-member-action-btn"
             :disabled="busy"
-            title="Remove member"
+            :title="t('kickMemberTitle')"
             @click="emit('kick', m)"
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

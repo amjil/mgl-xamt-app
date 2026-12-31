@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { XamtChannel, XamtServer } from '../api/xamt';
+import { t } from '../i18n/mn';
 
 defineProps<{
   server: XamtServer | null;
@@ -25,13 +26,13 @@ const emit = defineEmits<{
   <aside class="xamt-channel-rail" aria-label="Channels">
     <div class="xamt-channel-body">
       <header class="xamt-server-spine">
-        <h2 class="xamt-server-name mn-text" :title="server?.name">{{ server?.name || 'ᠬᠠᠮᠲᠤ' }}</h2>
+        <h2 class="xamt-server-name mn-text" :title="server?.name">{{ server?.name || t('appName') }}</h2>
 
         <div v-if="server" class="xamt-spine-actions">
           <button
             type="button"
             class="xamt-icon-btn"
-            title="ᠨᠡᠷ᠎ᠡ ᠵᠠᠰᠠᠬᠤ (Server Nickname)"
+            :title="t('editNickname')"
             @click="emit('editNickname')"
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -41,12 +42,12 @@ const emit = defineEmits<{
           </button>
 
           <template v-if="server.my_role === 'owner' || server.my_role === 'admin'">
-            <button type="button" class="xamt-icon-btn" title="ᠰᠤᠪᠠᠭ ᠨᠡᠮᠡᠬᠦ" @click="emit('createChannel')">
+            <button type="button" class="xamt-icon-btn" :title="t('addChannel')" @click="emit('createChannel')">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
                 <path d="M12 5v14M5 12h14" />
               </svg>
             </button>
-            <button type="button" class="xamt-icon-btn" title="ᠤᠷᠢᠯᠭ᠎ᠠ" @click="emit('createInvite')">
+            <button type="button" class="xamt-icon-btn" :title="t('invite')" @click="emit('createInvite')">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
                 <circle cx="9" cy="7" r="4" />
@@ -54,7 +55,7 @@ const emit = defineEmits<{
                 <line x1="22" y1="11" x2="16" y2="11" />
               </svg>
             </button>
-            <button type="button" class="xamt-icon-btn" title="ᠲᠣᠬᠢᠷᠠᠭᠤᠯᠭ᠎ᠠ" @click="emit('editServer')">
+            <button type="button" class="xamt-icon-btn" :title="t('editCommunity')" @click="emit('editServer')">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="12" r="3" />
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
@@ -65,7 +66,7 @@ const emit = defineEmits<{
             v-else
             type="button"
             class="xamt-icon-btn danger"
-            title="ᠭᠠᠷᠬᠤ"
+            :title="t('leaveCommunity')"
             @click="emit('leaveServer')"
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -115,7 +116,7 @@ const emit = defineEmits<{
             <button
               type="button"
               class="xamt-channel-edit-btn"
-              title="ᠰᠤᠪᠠᠭ ᠵᠠᠰᠠᠬᠤ (Edit Channel)"
+              :title="t('editChannel')"
               @click.stop="emit('editChannel', ch)"
             >
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -126,7 +127,7 @@ const emit = defineEmits<{
             <button
               type="button"
               class="xamt-channel-edit-btn"
-              title="ᠡᠸᠡᠨᠲ ᠬᠣᠯᠪᠣᠬᠤ (Event Routes)"
+              :title="t('eventRoutes')"
               @click.stop="emit('manageIntegrations')"
             >
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

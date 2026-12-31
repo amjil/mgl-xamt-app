@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { enhanceSelect, type MnSelectApi } from 'mgl-common-ui';
 import type { ConnectionState } from '@mgl-messaging';
 import type { UserProfile, XamtServer } from '../api/xamt';
+import { t } from '../i18n/mn';
 
 const props = defineProps<{
   servers: XamtServer[];
@@ -37,9 +38,9 @@ const userInitial = computed(() => {
 const userLabel = computed(() => props.user?.display_name || props.user?.username || 'user');
 
 const statusLabel = computed(() => {
-  if (props.connectionState === 'connected') return 'ᠬᠣᠯᠪᠣᠭᠳᠠᠭᠰᠠᠨ';
-  if (props.connectionState === 'disconnected') return 'ᠲᠠᠰᠤᠷᠠᠭᠰᠠᠨ';
-  return 'ᠬᠣᠯᠪᠣᠭᠳᠠᠵᠤ ᠪᠠᠢᠨ᠎ᠠ…';
+  if (props.connectionState === 'connected') return t('statusConnected');
+  if (props.connectionState === 'disconnected') return t('statusDisconnected');
+  return t('statusConnecting');
 });
 
 function onAccountAction(e: Event): void {
@@ -78,7 +79,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <aside class="mn-rail xamt-server-rail" aria-label="Servers">
+  <aside class="mn-rail xamt-server-rail" :aria-label="t('community')">
     <div class="xamt-server-list">
       <div
         v-for="srv in servers"
@@ -111,7 +112,7 @@ onBeforeUnmount(() => {
       <div class="xamt-rail-divider" />
 
       <div class="xamt-server-slot">
-        <button type="button" class="xamt-server-btn utility" title="ᠰᠧᠷᠸᠧᠷ ᠦᠦᠰᠬᠡᠬᠦ" @click="emit('create')">
+        <button type="button" class="xamt-server-btn utility" :title="t('createCommunity')" @click="emit('create')">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
             <path d="M12 5v14M5 12h14" />
           </svg>
@@ -119,7 +120,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="xamt-server-slot">
-        <button type="button" class="xamt-server-btn utility" title="ᠤᠷᠢᠯᠭ᠎ᠠ ᠪᠠᠷ ᠣᠷᠣᠬᠤ" @click="emit('join')">
+        <button type="button" class="xamt-server-btn utility" :title="t('joinByInvite')" @click="emit('join')">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
             <polyline points="10 17 15 12 10 7" />
@@ -133,7 +134,7 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="xamt-server-btn utility xamt-notify-trigger"
-        title="ᠮᠡᠳᠡᠭᠳᠡᠯ (Notifications)"
+        :title="t('notifications')"
         @click="emit('openNotifications')"
       >
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -160,10 +161,10 @@ onBeforeUnmount(() => {
           <select ref="accountSelectRef" aria-label="Account menu" @change="onAccountAction">
             <option value="" disabled selected>{{ userLabel }}</option>
             <option value="__status" disabled>{{ statusLabel }}</option>
-            <option value="logout">ᠭᠠᠷᠬᠤ</option>
+            <option value="logout">{{ t('logout') }}</option>
           </select>
         </div>
-        <span class="xamt-rail-account__dot" :class="connectionState" :title="connectionState" />
+        <span class="xamt-rail-account__dot" :class="connectionState" :title="statusLabel" />
       </div>
       <span class="xamt-rail-account__name">{{ userLabel }}</span>
     </div>
