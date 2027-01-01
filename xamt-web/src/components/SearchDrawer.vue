@@ -8,10 +8,9 @@ import {
 } from '../composables/useMessageSearch';
 import { commitImeComposition, useImePreference } from '../composables/useImePreference';
 import { t } from '../i18n/mn';
+import { IME_BASE } from '../config';
 import MobileImeBar from './MobileImeBar.vue';
 
-const DEFAULT_HOST = typeof window !== 'undefined' ? window.location.hostname : '127.0.0.1';
-const IME_BASE = (import.meta.env.VITE_IME_BASE_URL || `http://${DEFAULT_HOST}:3003`).replace(/\/+$/, '');
 const IME_BAR_HEIGHT = 34;
 
 interface MglImeLike {

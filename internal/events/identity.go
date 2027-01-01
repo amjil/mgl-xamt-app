@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strings"
 
 	busclient "github.com/amjil/mgl-event-bus/pkg/client"
 	"github.com/amjil/mgl-event-bus/pkg/consumer"
@@ -13,6 +12,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"xamt/internal/auth"
 )
 
 const identityConsumerName = "xamt_identity_sync"
@@ -51,9 +52,9 @@ func RegisterIdentityConsumer(
 
 			switch evt.Type {
 			case "mgl.identity.user.registered", "mgl.identity.user.updated":
-				avatar := strings.TrimSpace(payload.AvatarURL)
+				avatar := auth.SanitizeAvatarURL(payload.AvatarURL)
 				if avatar == "" {
-					avatar = strings.TrimSpace(payload.Picture)
+					avatar = auth.SanitizeAvatarURL(payload.Picture)
 				}
 				_, err := tx.Exec(ctx, `
 					INSERT INTO users (user_id, username, display_name, avatar_url, status, updated_at)

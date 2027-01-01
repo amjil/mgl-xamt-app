@@ -18,18 +18,7 @@ import {
   type XamtServer,
 } from '../api/xamt';
 import { uploadChatAttachment } from '../api/storage';
-
-// Follow the page hostname so intranet access (e.g. Windows → macOS) does not
-// fall back to 127.0.0.1 when VITE_MESSAGING_URL is missing.
-const IS_HTTPS = typeof window !== 'undefined' && window.location.protocol === 'https:';
-const DEFAULT_HOST = typeof window !== 'undefined' ? window.location.hostname : '127.0.0.1';
-const STORAGE_BASE = (
-  import.meta.env.VITE_STORAGE_URL ||
-  (IS_HTTPS ? 'https://storage.amjil.net' : `http://${DEFAULT_HOST}:5000`)
-).replace(/\/+$/, '');
-const MESSAGING_BASE = (
-  import.meta.env.VITE_MESSAGING_URL || `http://${DEFAULT_HOST}:4003`
-).replace(/\/+$/, '');
+import { MESSAGING_BASE, STORAGE_BASE } from '../config';
 
 interface CachedGrant {
   url: string;
@@ -47,6 +36,10 @@ function loadReadCursors(userId: string): Record<string, string> {
   } catch {
     return {};
   }
+}
+
+function normalizeMentionKey(raw: string): string {
+  return raw.replace(/[\u180B-\u180E]/g, '').trim().toLowerCase();
 }
 
 function lastLocationKey(userId: string): string {
@@ -514,17 +507,18 @@ export function useXamtWorkspace(
       }
     }
 
-    // Parse @username mentions against active server members
-    const mentionRegex = /@([\p{L}\p{N}_.-]{2,32})/gu;
+    // Parse @mentions including Traditional Mongolian FVS/MVS (\u180B-\u180E)
+    const mentionRegex = /(?:^|[\s\u202F])@([\p{L}\p{N}_.\-\u180B-\u180E]{1,32})/gu;
     let match: RegExpExecArray | null;
     while ((match = mentionRegex.exec(params.text)) !== null) {
-      const token = match[1].toLowerCase();
+      const token = normalizeMentionKey(match[1]);
+      if (!token) continue;
       const matched = members.find(
         (m) =>
           m.user_id !== currentUser.user_id &&
-          (m.username.toLowerCase() === token ||
-            (m.display_name || '').toLowerCase() === token ||
-            (m.nickname || '').toLowerCase() === token),
+          (normalizeMentionKey(m.username) === token ||
+            normalizeMentionKey(m.display_name || '') === token ||
+            normalizeMentionKey(m.nickname || '') === token),
       );
       if (matched && !replyRecipients.has(matched.user_id)) {
         mentionRecipients.add(matched.user_id);

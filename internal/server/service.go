@@ -490,7 +490,7 @@ func (s *Service) listServerConvIDsTx(ctx context.Context, tx pgx.Tx, serverID u
 }
 
 func randomInviteCode() string {
-	b := make([]byte, 5)
+	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b)
 }

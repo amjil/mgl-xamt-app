@@ -3,10 +3,9 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { MglIME } from 'mgl-web-ime';
 import { commitImeComposition, useImePreference } from '../composables/useImePreference';
 import { t } from '../i18n/mn';
+import { IME_BASE } from '../config';
 import MobileImeBar from './MobileImeBar.vue';
 
-const DEFAULT_HOST = typeof window !== 'undefined' ? window.location.hostname : '127.0.0.1';
-const IME_BASE = (import.meta.env.VITE_IME_BASE_URL || `http://${DEFAULT_HOST}:3003`).replace(/\/+$/, '');
 const IME_BAR_HEIGHT = 34;
 
 interface MglImeLike {
@@ -92,8 +91,8 @@ function normalizeValue(raw: string): string {
   return props.multiline ? raw : raw.replace(/[\r\n]+/g, ' ');
 }
 
-function emitSyncFromElement(): void {
-  if (!isFocused.value) return;
+function emitSyncFromElement(force = false): void {
+  if (!force && !isFocused.value) return;
   const el = textareaRef.value;
   if (!el) return;
   const next = normalizeValue(el.value);
@@ -313,13 +312,19 @@ function onKeydown(e: KeyboardEvent): void {
   })();
 }
 
-// The form's submit button keeps focus in this field, so commit before the form reads v-model.
-function onFormSubmitCapture(e: Event): void {
-  const form = textareaRef.value?.form;
-  if (!form || e.target !== form || !ime) return;
-  void commitImeComposition(ime);
-  emitSyncFromElement();
+async function commitAndRelease(): Promise<string> {
+  await commitImeComposition(ime);
+  emitSyncFromElement(true);
+  const val = normalizeValue(textareaRef.value?.value ?? props.modelValue);
+  isFocused.value = false;
+  releaseOwnership();
+  return val;
 }
+
+defineExpose({
+  commitAndRelease,
+  hideKeyboard: hideModalKeyboard,
+});
 
 function onKeyup(e: KeyboardEvent): void {
   if (!isFocused.value || isMobileProfile.value || props.disabled) return;
@@ -360,7 +365,6 @@ onMounted(() => {
   el.addEventListener('keydown', onKeydown, true);
   el.addEventListener('keyup', onKeyup, true);
   el.addEventListener('input', onInput);
-  window.addEventListener('submit', onFormSubmitCapture, true);
 
   if (props.autofocus && !props.disabled && !isMobileProfile.value) {
     el.focus();
@@ -375,7 +379,6 @@ onBeforeUnmount(() => {
   el?.removeEventListener('keydown', onKeydown, true);
   el?.removeEventListener('keyup', onKeyup, true);
   el?.removeEventListener('input', onInput);
-  window.removeEventListener('submit', onFormSubmitCapture, true);
   isFocused.value = false;
   releaseOwnership();
 });

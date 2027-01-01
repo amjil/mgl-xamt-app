@@ -1,8 +1,5 @@
-const DEFAULT_HOST = typeof window !== 'undefined' ? window.location.hostname : '127.0.0.1';
-
-export const NOTIFICATION_BASE = (
-  import.meta.env.VITE_NOTIFICATION_BASE_URL || `http://${DEFAULT_HOST}:4005`
-).replace(/\/+$/, '');
+import { NOTIFICATION_BASE } from '../config';
+export { NOTIFICATION_BASE };
 
 export interface NotificationTarget {
   type: string;
@@ -61,6 +58,7 @@ export interface StreamHandlers {
     title: string;
     body?: string;
     deep_link?: string;
+    metadata?: Record<string, any>;
     created_at: string;
   }) => void;
   onRead?: (payload: Record<string, any>) => void;

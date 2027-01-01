@@ -5,6 +5,7 @@ import { MAX_VOICE_DURATION_MS, useVoiceHoldGesture } from '@mgl-messaging';
 import type { ReplyRef, ServerMember } from '../api/xamt';
 import { useRichComposer } from '../composables/useRichComposer';
 import { t } from '../i18n/mn';
+import { IME_BASE } from '../config';
 import MobileImeBar from './MobileImeBar.vue';
 import VoiceRecordHud from './VoiceRecordHud.vue';
 
@@ -52,9 +53,6 @@ const emit = defineEmits<{
   cancelReply: [];
   restoreReply: [reply: ReplyRef | null];
 }>();
-
-const DEFAULT_HOST = typeof window !== 'undefined' ? window.location.hostname : '127.0.0.1';
-const IME_BASE = (import.meta.env.VITE_IME_BASE_URL || `http://${DEFAULT_HOST}:3003`).replace(/\/+$/, '');
 
 const editorHostRef = ref<HTMLElement | null>(null);
 const fileInputRef = ref<HTMLInputElement | null>(null);

@@ -1,120 +1,154 @@
 # Xamt
 
-Traditional Mongolian community & realtime chat — servers, channels, bots, and a
-vertical-script UI (`mn-Mong`, `vertical-lr`).
+A minimal Discord-style community app for traditional Mongolian script. Channel messages live in **mgl-messaging**, identity comes from **mgl-id** OAuth2/OIDC, and ecosystem events are forwarded into channels through declarative `event_routes` and `channel_integrations`.
 
-**Stack:** Go API / WebSocket · Vue 3 / Vite / Pinia · PostgreSQL · Mgl ID OIDC
+Each Xamt channel maps 1:1 to an mgl-messaging conversation.
 
-## Features
+## Architecture
 
-- Servers & channels with invites, roles, and member management
-- Realtime chat over WebSocket (`/api/v1/ws`)
-- Messages: reactions, pins, bookmarks, polls, search
-- Media uploads with signed download URLs
-- Bot manager + external Bot API (webhooks / interactive actions)
-- Traditional Mongolian upright text UI, themes, i18n (`mn` / `en`)
-- Auth via Mgl ID (OIDC) with SPA token bridge
+| Responsibility | Service |
+| --- | --- |
+| Login / tokens | mgl-id (OAuth2 Authorization Code + PKCE, BFF cookie session) |
+| Channel messages / WebSocket | mgl-messaging (frontend MessagingClient) |
+| Attachment uploads | mgl-storage (browser direct upload) |
+| Push / in-app notifications | mgl-notification |
+| Servers, channels, invites, reactions, event bindings | this repo (Xamt BFF) |
+| Identity sync and notice routing | mgl-event-bus |
+
+The BFF stores encrypted mgl-id tokens in a cookie-backed session, then hands an access token to the browser so MessagingClient can talk to mgl-messaging directly.
 
 ## Layout
 
-| Path | Role |
-|------|------|
-| `cmd/xamt-server/` | Server entrypoint |
-| `cmd/schema-check/` | Schema utility |
-| `internal/` | Auth, HTTP API, WebSocket, bots, DB, domain |
-| `frontend/` | Vue 3 SPA |
-| `run.sh` | Local backend launcher (env defaults + `go run`) |
+```
+cmd/server/                 BFF entrypoint
+internal/auth/              OAuth2 session and token verification
+internal/httpapi/           HTTP API
+internal/server/            Servers, members, invites
+internal/channel/           Channels, integrations, reactions
+internal/events/            Event-bus identity sync and notice routing
+internal/messagingclient/   Service-to-service mgl-messaging client
+internal/notify/            mgl-notification client
+migrations/                 PostgreSQL schema
+configs/                    Declarative event route files
+xamt-web/                   Vue 3 frontend
+```
 
 ## Prerequisites
 
-- Go 1.22+ (module uses newer toolchain; install a current Go)
-- Node.js 20+ (frontend)
-- PostgreSQL with a database (default name: `xamt_dev`)
+- Go 1.24+
+- Node.js 20+
+- PostgreSQL
+- Running sibling services: mgl-id, mgl-messaging, and (optionally) mgl-storage, mgl-notification, mgl-event-bus
+- Sibling checkouts used by local `file:` and `replace` links:
+  - `../mgl-event-bus`
+  - `../../mgl-common-ui.js`
+  - `../../mgl-web-ime`
+  - `../../richtext-editor.js`
+  - `../../mgl-messaging` (frontend MessagingClient SDK)
 
-## Setup
+Register an mgl-id OAuth client whose `redirect_uris` include the BFF callback, for example `http://127.0.0.1:4002/auth/mgl/callback`.
 
-### Backend
+## Backend
 
 ```bash
-# optional: copy secrets into .env at the repo root (gitignored)
-./run.sh
+cp .env.example .env
+# Fill DATABASE_URL, SESSION_SECRET, mgl-id, and mgl-messaging credentials
 ```
 
-Default HTTP port: **4002**. Health check: `GET /healthz`.
-
-`run.sh` loads `.env` from the repo root (or a local override), sets development
-defaults, then runs:
+The server reads process environment variables; it does not load `.env` by itself:
 
 ```bash
-go run ./cmd/xamt-server
+set -a && source .env && set +a
+make migrate
+make run
 ```
 
-### Frontend
+The server listens on `SERVER_ADDR` (default `:4002`). `./run.sh` loads `.env.test` instead of `.env`. Production binary: `make build` → `bin/xamt-server`. Tests: `make test`.
+
+### Backend environment
+
+| Variable | Purpose |
+| --- | --- |
+| `SERVER_ADDR` | HTTP listen address |
+| `DATABASE_URL` | PostgreSQL connection string |
+| `FRONTEND_URL` | Browser origin used after OAuth login |
+| `CORS_ALLOWED_ORIGINS` | Credentialed CORS allowlist (`*` is rejected) |
+| `SESSION_SECRET` | Cookie encryption secret, at least 32 characters |
+| `SECURE_COOKIE` | Set `true` when serving over HTTPS |
+| `MGL_ID_BASE_URL` / `MGL_ID_PUBLIC_URL` | Internal and public mgl-id URLs |
+| `MGL_ID_CLIENT_ID` / `MGL_ID_CLIENT_SECRET` / `MGL_ID_REDIRECT_URI` | OAuth client |
+| `MGL_MESSAGING_INTERNAL_URL` / `MGL_MESSAGING_SERVICE_NAME` / `MGL_MESSAGING_SERVICE_TOKEN` | Internal mgl-messaging API |
+| `SYSTEM_SENDER_ID` | User id used for system / notice messages |
+| `EVENT_BUS_ENABLED` | Enable NATS event-bus consumers |
+| `MGL_EVENT_BUS_*` | Event-bus connection |
+| `EVENT_ROUTES_CONFIG` | Path to the declarative routes JSON |
+| `XAMT_ADMIN_USER_IDS` | Comma-separated mgl-id UUIDs allowed to bind `admin_only` subjects |
+| `NOTIFICATION_BASE_URL` / `NOTIFICATION_SERVICE_NAME` / `NOTIFICATION_SERVICE_TOKEN` | Optional mgl-notification dispatch; empty URL skips it |
+
+### HTTP API
+
+Public / cookie endpoints:
+
+- `GET /health` — liveness
+- `GET /auth/login` — redirect to mgl-id
+- `GET /auth/mgl/callback` — OAuth callback
+- `GET /api/v1/auth/session` — exchange the session cookie for an access token
+- `POST /api/v1/auth/logout` — clear the session
+
+Authenticated REST (`Authorization: Bearer <mgl-id access token>`):
+
+- `/api/v1/servers*` — servers, members, invites
+- `/api/v1/channels*` — channels, reactions, notify, integrations
+- `GET /api/v1/events/subjects` — event subjects available to bind
+- `POST /api/v1/users/batch` — batch user profiles for message authors
+
+## Frontend (`xamt-web`)
+
+Vertical traditional Mongolian UI built with `mgl-common-ui`, `mgl-web-ime`, and `mongolian-editor`. The workspace is a light, four-column layout: servers, channels, messages, and members, plus search and notification drawers.
 
 ```bash
-cd frontend
+cd xamt-web
+cp .env.example .env
 npm install
 npm run dev
 ```
 
-Dev UI: [http://localhost:5173](http://localhost:5173).
+The dev server listens on `http://127.0.0.1:5173`. Attachment uploads go through the Vite `/storage` proxy so the browser origin avoids a CORS preflight.
 
-Vite proxies `/api` and `/uploads` to the backend (see `frontend/vite.config.ts`).
-Adjust the proxy target if your API host differs from the default Tailscale /
-LAN address.
-
-### Production-ish frontend build
+Production build:
 
 ```bash
-cd frontend
+cd xamt-web
 npm run build
 npm run preview
 ```
 
-## Environment
+### Frontend environment
 
-Set via repo-root `.env` (preferred) or the process environment.
-`run.sh` supplies local defaults for most values.
+| Variable | Purpose |
+| --- | --- |
+| `VITE_XAMT_API_URL` | Xamt BFF (default `http://127.0.0.1:4002`) |
+| `VITE_MESSAGING_URL` | mgl-messaging (default `http://127.0.0.1:4003`) |
+| `VITE_STORAGE_URL` | mgl-storage; proxied as `/storage` in development |
+| `VITE_IME_BASE_URL` | mgl-web-ime assets |
+| `VITE_NOTIFICATION_BASE_URL` | mgl-notification |
 
-| Variable | Notes |
-|----------|--------|
-| `PORT` | HTTP port (default `4002`) |
-| `DATABASE_URL` | Postgres URL (**required** by the server) |
-| `SECRET_KEY_BASE` | Session / signing secret |
-| `STORAGE_DIR` | Upload storage directory |
-| `ALLOW_PRIVATE_WEBHOOKS` | Allow private/LAN bot webhook targets (`true`/`false`) |
-| `MGL_ID_ISSUER` | Mgl ID OIDC issuer |
-| `MGL_ID_CLIENT_ID` / `MGL_ID_CLIENT_SECRET` | OIDC client credentials |
-| `MGL_ID_REDIRECT_URI` | Browser OIDC callback on the API (`/auth/mgl/callback`) |
-| `MGL_ID_CLIENT_REDIRECT_URIS` | CSV allow-list of SPA / native redirect URIs |
-| `WS_ALLOWED_ORIGINS` | CSV WebSocket allowed origins |
+Local packages are mounted with:
 
-Optional Postgres helpers used only by `run.sh` when building `DATABASE_URL`:
-`PGUSER`, `PGPASSWORD`.
+- `mgl-common-ui` → `file:../../mgl-common-ui.js`
+- `mgl-web-ime` → `file:../../mgl-web-ime`
+- `mongolian-editor` → `file:../../richtext-editor.js`
 
-## API surface (high level)
+Confirm that the mgl-id Xamt `redirect_uris` contain the BFF callback URL used in `MGL_ID_REDIRECT_URI`.
 
-| Area | Examples |
-|------|----------|
-| Auth | `POST /api/v1/auth/mgl/url`, `POST /api/v1/auth/mgl/callback`, `GET /auth/mgl/callback` |
-| Realtime | `GET /api/v1/ws` |
-| Chat | servers, channels, messages, uploads |
-| Discovery | search, bookmarks, pinned |
-| Bots | manager under `/api/v1/servers/{id}/bots`, Bot API under `/api/v1/bot/...` |
-| Admin | `/api/v1/admin/users` |
+## Event notices
 
-## Frontend scripts
+Edit `configs/event_routes.example.json` (or bind a subject from the Integrations dialog in the UI). No extra application code is required to turn an ecosystem event into a channel notice.
 
-| Command | Purpose |
-|---------|---------|
-| `npm run dev` | Vite dev server |
-| `npm run build` | i18n sync + typecheck + production build |
-| `npm run preview` | Preview production build |
-| `npm run test:e2e` | Playwright e2e |
-| `npm run i18n:sync` | Sync gettext / locale JSON |
+Each route declares:
 
-## Notes
+- `stream` and `subjects` — what to consume from the event bus
+- `title_field`, `body_template`, `link_field`, `link_label` — how to render the notice
+- `admin_only` — hide the subject from non-admin users
 
-- Do not commit `.env` — it is gitignored.
-- Upload files land under `STORAGE_DIR` (local default often `priv/uploads`).
-- For mainland Go module fetch, `run.sh` may set `GOPROXY=https://goproxy.cn,direct`.
+Set `EVENT_BUS_ENABLED=true` so the BFF can sync identities and deliver bound notices. Channel owners (or admins, for `admin_only` subjects) bind subjects under `/api/v1/channels/{channel_id}/integrations`.

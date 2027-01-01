@@ -355,6 +355,7 @@ export function useNotifications(options: {
               title: evt.title,
               body: evt.body,
               deep_link: evt.deep_link,
+              metadata: evt.metadata,
               is_read: false,
               created_at: evt.created_at,
             },

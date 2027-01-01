@@ -1,5 +1,3 @@
-import { wrapEmoji } from 'mgl-common-ui';
-
 const ALLOWED_TAGS = new Set([
   'DIV', 'P', 'H1', 'H2', 'H3', 'BLOCKQUOTE', 'HR', 'BR',
   'B', 'STRONG', 'I', 'EM', 'U', 'SPAN', 'A', 'INPUT',
@@ -11,6 +9,62 @@ const ALLOWED_CLASSES = new Set([
   'mn-emoji',
 ]);
 
+const EMOJI_SEGMENT_RE =
+  /([#*0-9]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|\p{Extended_Pictographic}(?:\uFE0F|\uFE0E|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E|\p{Emoji_Modifier})?)*)/gu;
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/** Escape plain text safely and wrap emoji runs in `.mn-emoji` spans for vertical-lr rotation. */
+export function renderSafeTextHtml(rawText: string): string {
+  const text = String(rawText ?? '');
+  if (!text) return '';
+  let out = '';
+  let lastIndex = 0;
+  EMOJI_SEGMENT_RE.lastIndex = 0;
+  for (let match = EMOJI_SEGMENT_RE.exec(text); match; match = EMOJI_SEGMENT_RE.exec(text)) {
+    if (match.index > lastIndex) {
+      out += escapeHtml(text.slice(lastIndex, match.index));
+    }
+    out += `<span class="mn-emoji">${escapeHtml(match[0])}</span>`;
+    lastIndex = match.index + match[0].length;
+  }
+  if (lastIndex < text.length) {
+    out += escapeHtml(text.slice(lastIndex));
+  }
+  return out;
+}
+
+function buildEmojiFragment(text: string): DocumentFragment | null {
+  EMOJI_SEGMENT_RE.lastIndex = 0;
+  let match = EMOJI_SEGMENT_RE.exec(text);
+  if (!match) return null;
+
+  const frag = document.createDocumentFragment();
+  let lastIndex = 0;
+  while (match) {
+    if (match.index > lastIndex) {
+      frag.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
+    }
+    const span = document.createElement('span');
+    span.className = 'mn-emoji';
+    span.textContent = match[0];
+    frag.appendChild(span);
+    lastIndex = match.index + match[0].length;
+    match = EMOJI_SEGMENT_RE.exec(text);
+  }
+  if (lastIndex < text.length) {
+    frag.appendChild(document.createTextNode(text.slice(lastIndex)));
+  }
+  return frag;
+}
+
 export function renderSafeRichHtml(rawHtml: string): string {
   const tpl = document.createElement('template');
   tpl.innerHTML = rawHtml || '';
@@ -21,11 +75,9 @@ export function renderSafeRichHtml(rawHtml: string): string {
         return;
       }
       const text = node.textContent ?? '';
-      const wrapped = wrapEmoji(text);
-      if (wrapped !== text && wrapped.includes('mn-emoji')) {
-        const span = document.createElement('span');
-        span.innerHTML = wrapped;
-        node.parentNode?.replaceChild(span, node);
+      const frag = buildEmojiFragment(text);
+      if (frag) {
+        node.parentNode?.replaceChild(frag, node);
       }
       return;
     }
@@ -54,7 +106,12 @@ export function renderSafeRichHtml(rawHtml: string): string {
         else el.removeAttribute('class');
         continue;
       }
-      if (name === 'data-block-type' || name === 'data-checked' || name === 'data-collapsed' || name === 'data-path') {
+      if (
+        name === 'data-block-type' ||
+        name === 'data-checked' ||
+        name === 'data-collapsed' ||
+        name === 'data-path'
+      ) {
         continue;
       }
       if (el.tagName === 'A' && name === 'href') {

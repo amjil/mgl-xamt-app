@@ -422,6 +422,10 @@ func dispatchNoticeNotifications(
 			members = append(members, uid)
 		}
 	}
+	if err := rows.Err(); err != nil {
+		logger.Warn("iterate server members for notice notification failed", "channel_id", ch.ChannelID, "error", err)
+		return
+	}
 	if len(members) == 0 {
 		return
 	}

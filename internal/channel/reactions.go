@@ -2,11 +2,14 @@ package channel
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
+
+const maxReactionsPerMessage = 20
 
 // ReactionsMap maps emoji -> ordered list of user IDs who reacted.
 type ReactionsMap map[string][]uuid.UUID
@@ -56,7 +59,7 @@ func (s *Service) ListReactions(ctx context.Context, actorID, channelID uuid.UUI
 // ToggleReaction adds or removes actorID's emoji reaction on messageID and returns the updated message reactions.
 func (s *Service) ToggleReaction(ctx context.Context, actorID, channelID, messageID uuid.UUID, emoji string) (ReactionsMap, error) {
 	emoji = strings.TrimSpace(emoji)
-	if emoji == "" || utf8.RuneCountInString(emoji) > 8 || len(emoji) > 16 {
+	if messageID == uuid.Nil || emoji == "" || utf8.RuneCountInString(emoji) > 8 || len(emoji) > 16 {
 		return nil, ErrInvalidInput
 	}
 
@@ -82,6 +85,23 @@ func (s *Service) ToggleReaction(ctx context.Context, actorID, channelID, messag
 		return nil, err
 	}
 	if tag.RowsAffected() == 0 {
+		var (
+			hasEmoji      bool
+			distinctCount int
+		)
+		if err := tx.QueryRow(ctx, `
+			SELECT
+				EXISTS(SELECT 1 FROM message_reactions WHERE channel_id = $1 AND message_id = $2 AND emoji = $3),
+				COUNT(DISTINCT emoji)
+			FROM message_reactions
+			WHERE channel_id = $1 AND message_id = $2
+		`, channelID, messageID, emoji).Scan(&hasEmoji, &distinctCount); err != nil {
+			return nil, err
+		}
+		if !hasEmoji && distinctCount >= maxReactionsPerMessage {
+			return nil, fmt.Errorf("%w: max %d reaction types per message", ErrInvalidInput, maxReactionsPerMessage)
+		}
+
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO message_reactions (channel_id, message_id, user_id, emoji)
 			VALUES ($1, $2, $3, $4)

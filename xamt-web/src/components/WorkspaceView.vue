@@ -45,6 +45,8 @@ const pwa = usePwa();
 const webPush = useWebPush(ws.api);
 
 const composerRef = ref<InstanceType<typeof MessageComposer> | null>(null);
+const primaryInputRef = ref<InstanceType<typeof VerticalTextInput> | null>(null);
+const secondaryInputRef = ref<InstanceType<typeof VerticalTextInput> | null>(null);
 const drawerOpen = ref(false);
 const showMembers = ref(false);
 const replyTarget = ref<ReplyRef | null>(null);
@@ -380,9 +382,28 @@ async function handleOpenNotification(item: NotificationItem): Promise<void> {
   notif.drawerOpen.value = false;
 
   if (item.app_id === 'xamt') {
-    const serverId = String(item.metadata?.server_id || '');
+    let serverId = String(item.metadata?.server_id || '');
     let channelId = String(item.metadata?.channel_id || '');
-    const messageId = String(item.metadata?.message_id || '');
+    let messageId = String(item.metadata?.message_id || '');
+
+    if (item.deep_link) {
+      try {
+        const parsed = new URL(item.deep_link, window.location.origin);
+        const m = parsed.pathname.match(
+          /^\/servers\/([0-9a-f-]{36})\/channels\/([0-9a-f-]{36})$/i,
+        );
+        if (m) {
+          if (!serverId) serverId = m[1];
+          if (!channelId) channelId = m[2];
+        }
+        if (!messageId) {
+          messageId = parsed.searchParams.get('message_id')?.trim() || '';
+        }
+      } catch {
+        // Ignore malformed deep_link
+      }
+    }
+
     if (!channelId && item.scope_key?.startsWith('ch:')) {
       channelId = item.scope_key.slice(3);
     }
@@ -390,6 +411,7 @@ async function handleOpenNotification(item: NotificationItem): Promise<void> {
       const m = item.deep_link.match(/\/channels\/([0-9a-f-]{36})/i);
       if (m) channelId = m[1];
     }
+
     if (channelId) {
       if (messageId) {
         try {
@@ -626,9 +648,21 @@ function onAsciiKeydown(e: KeyboardEvent): void {
 
 async function submitModal(): Promise<void> {
   const mode = modalMode.value;
-  const val = primaryField.value.trim();
-  if (modalBusy.value || (!val && mode !== 'editNickname')) return;
+  if (modalBusy.value) return;
   composerRef.value?.hideKeyboard();
+
+  if (isMongolianModal(mode)) {
+    if (primaryInputRef.value) {
+      primaryField.value = await primaryInputRef.value.commitAndRelease();
+    }
+    if (secondaryInputRef.value) {
+      secondaryField.value = await secondaryInputRef.value.commitAndRelease();
+    }
+    await nextTick();
+  }
+
+  const val = primaryField.value.trim();
+  if (!val && mode !== 'editNickname') return;
 
   modalBusy.value = true;
   modalError.value = '';
@@ -1252,6 +1286,7 @@ function isMongolianModal(mode: ModalKind): boolean {
             <div class="xamt-vform-col">
               <label class="xamt-vform-label mn-text">{{ t('nameLabel') }}</label>
               <VerticalTextInput
+                ref="primaryInputRef"
                 v-model="primaryField"
                 :disabled="modalBusy"
                 :autofocus="true"
@@ -1265,6 +1300,7 @@ function isMongolianModal(mode: ModalKind): boolean {
                 {{ modalMode === 'createChannel' || modalMode === 'editChannel' ? t('topicLabel') : t('descLabel') }}
               </label>
               <VerticalTextInput
+                ref="secondaryInputRef"
                 v-model="secondaryField"
                 :disabled="modalBusy"
                 :multiline="true"

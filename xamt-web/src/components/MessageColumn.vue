@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
-import { wrapEmoji } from 'mgl-common-ui';
 import { extractVoiceMeta, formatVoiceDuration, isVoiceAttachment, type UIMessage } from '@mgl-messaging';
 import type { ReactionsMap, ReplyRef, UserProfile } from '../api/xamt';
-import { renderSafeRichHtml } from '../utils/richHtml';
+import { renderSafeRichHtml, renderSafeTextHtml } from '../utils/richHtml';
 import { isRecallWindowOpen } from '../utils/recallWindow';
 import { t } from '../i18n/mn';
 import VoiceMessageBubble from './VoiceMessageBubble.vue';
@@ -80,7 +79,7 @@ const plainText = computed(() => {
   return typeof text === 'string' ? text : '';
 });
 
-const safeBodyHtml = computed(() => (plainText.value ? wrapEmoji(plainText.value) : ''));
+const safeBodyHtml = computed(() => (plainText.value ? renderSafeTextHtml(plainText.value) : ''));
 
 const safeRichHtml = computed(() => {
   if (props.message.content?.format !== 'mgl-richtext') return '';
@@ -105,7 +104,7 @@ const replyRef = computed<ReplyRef | null>(() => {
 
 const noticeTitleHtml = computed(() => {
   const title = typeof props.message.content?.title === 'string' ? props.message.content.title : '';
-  return title ? wrapEmoji(title) : '';
+  return title ? renderSafeTextHtml(title) : '';
 });
 
 const safeNoticeLink = computed(() => {

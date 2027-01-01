@@ -82,6 +82,8 @@ func NewRouter(
 	// Authenticated REST API (Bearer mgl-id Access Token)
 	notifyLimiter := NewRateLimiter(5, 15)
 	batchUserLimiter := NewRateLimiter(15, 30)
+	inviteJoinLimiter := NewRateLimiter(0.5, 5)
+	reactionLimiter := NewRateLimiter(5, 15)
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(middleware.Timeout(15 * time.Second))
@@ -97,7 +99,7 @@ func NewRouter(
 		r.Patch("/servers/{server_id}/members/{user_id}", s.handleUpdateMemberRole)
 		r.Delete("/servers/{server_id}/members/{user_id}", s.handleRemoveMember)
 		r.Post("/servers/{server_id}/invites", s.handleCreateInvite)
-		r.Post("/invites/{code}/join", s.handleJoinInvite)
+		r.With(inviteJoinLimiter.Middleware).Post("/invites/{code}/join", s.handleJoinInvite)
 
 		// Channels & Generic Event Bindings
 		r.Get("/me/channels", s.handleListMyChannels)
@@ -110,7 +112,7 @@ func NewRouter(
 		r.Post("/channels/{channel_id}/integrations", s.handleBindIntegration)
 		r.Delete("/channels/{channel_id}/integrations/{integration_id}", s.handleUnbindIntegration)
 		r.Post("/channels/{channel_id}/reactions/batch", s.handleBatchReactions)
-		r.Post("/channels/{channel_id}/messages/{message_id}/reactions/toggle", s.handleToggleReaction)
+		r.With(reactionLimiter.Middleware).Post("/channels/{channel_id}/messages/{message_id}/reactions/toggle", s.handleToggleReaction)
 
 		r.Get("/events/subjects", s.handleListEventSubjects)
 
@@ -565,6 +567,10 @@ func (s *Server) handleBatchUsers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		items = append(items, u)
+	}
+	if err := rows.Err(); err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }

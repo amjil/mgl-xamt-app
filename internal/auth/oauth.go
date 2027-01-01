@@ -418,9 +418,9 @@ func (h *OAuthHandler) fetchUserInfo(ctx context.Context, accessToken string) (U
 	if display == "" {
 		display = raw.PreferredUsername
 	}
-	avatarURL := sanitizeAvatarURL(raw.AvatarURL)
+	avatarURL := SanitizeAvatarURL(raw.AvatarURL)
 	if avatarURL == "" {
-		avatarURL = sanitizeAvatarURL(raw.Picture)
+		avatarURL = SanitizeAvatarURL(raw.Picture)
 	}
 	return UserProfile{
 		UserID:      uid,
@@ -445,7 +445,7 @@ func (h *OAuthHandler) upsertUser(ctx context.Context, u UserProfile) error {
 	return err
 }
 
-func sanitizeAvatarURL(raw string) string {
+func SanitizeAvatarURL(raw string) string {
 	s := strings.TrimSpace(raw)
 	if s == "" || len(s) > 2048 {
 		return ""
