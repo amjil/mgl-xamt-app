@@ -1,8 +1,9 @@
+import { t } from '../i18n/mn';
+
 /** Matches mgl-messaging default MESSAGE_RECALL_WINDOW (2 minutes). */
 export const RECALL_WINDOW_MS = 2 * 60 * 1000;
 
-export const RECALL_WINDOW_EXPIRED_MESSAGE =
-  'ᠢᠯᠡᠭᠡᠭᠰᠡᠨ ᠤ᠋ 2 ᠮᠢᠨᠦ᠋ᠲ ᠤᠨ ᠳᠠᠷᠠᠭ᠎ᠠ ᠪᠤᠴᠠᠭᠠᠵᠤ ᠪᠣᠯᠬᠤ ᠦᠭᠡᠢ᠃';
+export const RECALL_WINDOW_EXPIRED_MESSAGE = t('recallWindowExpired');
 
 export function isRecallWindowOpen(createdAt: string, nowMs = Date.now()): boolean {
   const createdMs = Date.parse(createdAt);

@@ -13,10 +13,10 @@ interface PrefTypeMeta {
 }
 
 const XAMT_NOTIFICATION_TYPES: PrefTypeMeta[] = [
-  { type: 'message.new', label: 'ᠰᠢᠨ᠎ᠡ ᠮᠡᠳᠡᠭᠡ' },
+  { type: 'message.new', label: t('notifNewMessage') },
   { type: 'message.mention', label: t('mentionHeading') },
   { type: 'message.reply', label: t('reply') },
-  { type: 'channel.notice', label: 'ᠰᠤᠪᠠᠭ\u202Fᠤᠨ ᠮᠡᠳᠡᠭᠳᠡᠯ' },
+  { type: 'channel.notice', label: t('notifChannelNotice') },
   { type: 'conversation.invite', label: t('invite') },
 ];
 

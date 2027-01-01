@@ -1512,16 +1512,16 @@ function isMongolianModal(mode: ModalKind): boolean {
   </div>
   <div v-else-if="pwa.needRefresh.value" class="mn-overlay xamt-pwa-banner" role="status">
     <span class="mn-text">{{ t('updateReady') }}</span>
-    <button type="button" class="xamt-icon-btn primary mn-text" @click="pwa.applyUpdate">
+    <button type="button" class="xamt-banner-btn primary mn-text" @click="pwa.applyUpdate">
       {{ t('reload') }}
     </button>
-    <button type="button" class="xamt-icon-btn" @click="pwa.dismissUpdate">×</button>
+    <button type="button" class="xamt-banner-close" :aria-label="t('close')" @click="pwa.dismissUpdate">×</button>
   </div>
 
   <!-- Toast -->
   <div
     v-if="toast"
-    class="mn-overlay xamt-toast"
+    class="mn-overlay xamt-toast mn-text"
     :class="`is-${toast.kind}`"
     role="status"
     aria-live="polite"
@@ -1531,19 +1531,18 @@ function isMongolianModal(mode: ModalKind): boolean {
 
   <!-- Invite code / share link banner -->
   <div v-if="inviteBanner" class="mn-overlay xamt-invite-banner" role="status">
-    <span class="xamt-invite-code">
-      <span class="mn-text">{{ t('invite') }}</span>: <strong>{{ inviteBanner.code }}</strong>
-    </span>
+    <span class="xamt-invite-label mn-text">{{ t('invite') }}</span>
+    <strong class="xamt-invite-code">{{ inviteBanner.code }}</strong>
     <button
       type="button"
-      class="xamt-icon-btn primary xamt-invite-copy mn-text"
+      class="xamt-banner-btn primary mn-text"
       @click="copyInvite(inviteBanner.url)"
     >
       {{ t('copyLink') }}
     </button>
     <button
       type="button"
-      class="xamt-invite-close"
+      class="xamt-banner-close"
       :aria-label="t('close')"
       @click="inviteBanner = null"
     >

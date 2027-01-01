@@ -1,5 +1,6 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import type { XamtApiClient } from '../api/xamt';
+import { t } from '../i18n/mn';
 
 const PENDING_UNSUB_KEY = 'xamt_pending_unsub_endpoint';
 
@@ -38,7 +39,7 @@ function extractSubscription(sub: PushSubscription | PushSubscriptionJSON): {
 function formatError(stage: string, err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
   if (/failed to fetch/i.test(msg)) {
-    return `${stage}: network error (${msg})`;
+    return `${t('errNetwork')} (${stage})`;
   }
   return msg;
 }
@@ -150,17 +151,17 @@ export function useWebPush(api: XamtApiClient) {
         }
       }
       if (!serverEnabled.value || !vapidPublicKey) {
-        throw new Error('Server Web Push is not enabled');
+        throw new Error(t('pushNotConfigured'));
       }
 
       const perm = await Notification.requestPermission();
       permission.value = perm;
       if (perm !== 'granted') {
-        throw new Error('Notification permission denied');
+        throw new Error(t('pushBlocked'));
       }
 
       const reg = await getRegistration();
-      if (!reg) throw new Error('Service Worker not ready');
+      if (!reg) throw new Error(t('errPushSwNotReady'));
 
       let sub = await reg.pushManager.getSubscription();
       if (!sub) {
@@ -176,7 +177,7 @@ export function useWebPush(api: XamtApiClient) {
       }
 
       const payload = extractSubscription(sub);
-      if (!payload) throw new Error('Failed to extract browser push keys');
+      if (!payload) throw new Error(t('errPushKeys'));
 
       try {
         await api.savePushSubscription(payload);

@@ -5,6 +5,7 @@ import {
   type NotificationPreference,
 } from '../api/notifications';
 import type { ChannelIndexItem } from '../api/xamt';
+import { t } from '../i18n/mn';
 
 const APP_ID = 'xamt';
 
@@ -69,7 +70,7 @@ export function useNotifications(options: {
       }
       prefsLoaded.value = true;
     } catch (err) {
-      prefsError.value = err instanceof Error ? err.message : 'Failed to load preferences';
+      prefsError.value = err instanceof Error ? err.message : t('errLoadPrefs');
     } finally {
       prefsLoading.value = false;
     }
@@ -177,7 +178,7 @@ export function useNotifications(options: {
       }
     } catch (err) {
       preferences.value = prevList;
-      prefsError.value = err instanceof Error ? err.message : 'Failed to save preference';
+      prefsError.value = err instanceof Error ? err.message : t('errSavePrefs');
     } finally {
       const nextSaving = { ...savingPrefKeys.value };
       delete nextSaving[key];

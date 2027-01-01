@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { formatVoiceDuration, type VoiceGestureMode } from '@mgl-messaging';
+import { t } from '../i18n/mn';
 
 const props = defineProps<{
   mode: VoiceGestureMode;
@@ -29,9 +30,9 @@ const isRecording = computed(
 );
 
 const statusText = computed(() => {
-  if (props.mode === 'cancelling') return 'ᠲᠠᠯᠪᠢᠵᠤ ᠪᠣᠯᠢᠬᠤ';
-  if (props.mode === 'preview') return 'ᠰᠣᠨᠣᠰᠴᠤ ᠢᠯᠡᠭᠡᠬᠦ';
-  return 'ᠳᠠᠭᠤ ᠪᠢᠴᠢᠵᠦ ᠪᠠᠢᠨ᠎ᠠ';
+  if (props.mode === 'cancelling') return t('voiceReleaseCancel');
+  if (props.mode === 'preview') return t('voicePreviewSend');
+  return t('voiceRecording');
 });
 </script>
 
@@ -68,7 +69,7 @@ const statusText = computed(() => {
           <span class="mgl-voice-hud-label mn-text">{{ statusText }}</span>
         </div>
 
-        <!-- Column 2: Sleek vertical waveform (thin 3px bars, width = amplitude) -->
+        <!-- Column 2: Sleek vertical waveform -->
         <div class="mgl-voice-hud-wave" aria-hidden="true">
           <span
             v-for="(amp, idx) in bars"
@@ -85,9 +86,14 @@ const statusText = computed(() => {
             class="mgl-voice-guide-pill"
             :class="{ 'is-cancel-hot': mode === 'cancelling' || cancelProgress > 0.75 }"
           >
-            <span class="mgl-voice-guide-ico" aria-hidden="true">←</span>
+            <span class="mgl-voice-guide-ico" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="19" y1="12" x2="5" y2="12" />
+                <polyline points="11 18 5 12 11 6" />
+              </svg>
+            </span>
             <span class="mn-text">
-              {{ mode === 'cancelling' ? 'ᠲᠠᠯᠪᠢᠵᠤ ᠪᠣᠯᠢᠬᠤ' : 'ᠪᠣᠯᠢᠬᠤ' }}
+              {{ mode === 'cancelling' ? t('voiceReleaseCancel') : t('cancel') }}
             </span>
           </div>
 
@@ -95,8 +101,13 @@ const statusText = computed(() => {
             class="mgl-voice-guide-pill"
             :class="{ 'is-lock-hot': lockProgress > 0.65 }"
           >
-            <span class="mgl-voice-guide-ico" aria-hidden="true">↑</span>
-            <span class="mn-text">ᠲᠦᠭᠵᠢᠬᠦ</span>
+            <span class="mgl-voice-guide-ico" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="19" x2="12" y2="5" />
+                <polyline points="6 11 12 5 18 11" />
+              </svg>
+            </span>
+            <span class="mn-text">{{ t('voiceLock') }}</span>
           </div>
         </div>
 
@@ -108,8 +119,13 @@ const statusText = computed(() => {
             :disabled="sending"
             @click="emit('cancel')"
           >
-            <span class="mgl-voice-guide-ico" aria-hidden="true">×</span>
-            <span class="mn-text">ᠪᠣᠯᠢᠬᠤ</span>
+            <span class="mgl-voice-guide-ico" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </svg>
+            </span>
+            <span class="mn-text">{{ t('cancel') }}</span>
           </button>
 
           <button
@@ -119,8 +135,12 @@ const statusText = computed(() => {
             :disabled="sending"
             @click="emit('stopToPreview')"
           >
-            <span class="mgl-voice-guide-ico" aria-hidden="true">■</span>
-            <span class="mn-text">ᠰᠣᠨᠣᠰᠬᠤ</span>
+            <span class="mgl-voice-guide-ico" aria-hidden="true">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+                <rect x="5" y="5" width="14" height="14" rx="2.5" />
+              </svg>
+            </span>
+            <span class="mn-text">{{ t('voiceListen') }}</span>
           </button>
 
           <button
@@ -130,8 +150,16 @@ const statusText = computed(() => {
             :disabled="sending"
             @click="emit('togglePreview')"
           >
-            <span class="mgl-voice-guide-ico" aria-hidden="true">{{ previewPlaying ? '⏸' : '▶' }}</span>
-            <span class="mn-text">{{ previewPlaying ? 'ᠵᠣᠭᠰᠣᠭᠠᠬᠤ' : 'ᠰᠣᠨᠣᠰᠬᠤ' }}</span>
+            <span class="mgl-voice-guide-ico" aria-hidden="true">
+              <svg v-if="previewPlaying" width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+                <rect x="6" y="4" width="4" height="16" rx="1" />
+                <rect x="14" y="4" width="4" height="16" rx="1" />
+              </svg>
+              <svg v-else width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="6 4 20 12 6 20 6 4" />
+              </svg>
+            </span>
+            <span class="mn-text">{{ previewPlaying ? t('voicePause') : t('voiceListen') }}</span>
           </button>
 
           <button
@@ -140,8 +168,13 @@ const statusText = computed(() => {
             :disabled="sending"
             @click="emit('send')"
           >
-            <span class="mgl-voice-guide-ico" aria-hidden="true">➤</span>
-            <span class="mn-text">{{ sending ? '…' : 'ᠢᠯᠡᠭᠡᠬᠦ' }}</span>
+            <span class="mgl-voice-guide-ico" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="22" y1="2" x2="11" y2="13" />
+                <polygon points="22 2 15 22 11 13 2 9 22 2" />
+              </svg>
+            </span>
+            <span class="mn-text">{{ sending ? '…' : t('sendTip') }}</span>
           </button>
         </div>
       </div>

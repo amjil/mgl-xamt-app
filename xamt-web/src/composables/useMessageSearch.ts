@@ -5,6 +5,7 @@ import type {
   MessageSearchResult,
 } from '@mgl-messaging';
 import type { ChannelIndexItem, XamtChannel } from '../api/xamt';
+import { t } from '../i18n/mn';
 
 export type SearchScope = 'channel' | 'server';
 
@@ -231,7 +232,7 @@ export function useMessageSearch(options: {
     } catch {
       // Plain text error
     }
-    return cleaned || 'Search failed';
+    return cleaned || t('errSearchFailed');
   }
 
   async function executeSearch(reset = true): Promise<void> {

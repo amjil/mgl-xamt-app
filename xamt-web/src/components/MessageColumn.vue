@@ -41,6 +41,7 @@ const emit = defineEmits<{
 }>();
 
 const thumbUrls = reactive<Record<string, string>>({});
+const retriedThumbs = new Set<string>();
 const expanded = ref(false);
 
 const isNotice = computed(() => props.message.message_type === 'notice');
@@ -208,6 +209,21 @@ async function loadThumbnails(): Promise<void> {
   }
 }
 
+async function handleThumbError(attId?: string): Promise<void> {
+  if (!attId || retriedThumbs.has(attId) || isRecalled.value) return;
+  retriedThumbs.add(attId);
+  try {
+    thumbUrls[attId] = await props.resolveAttachmentURL(
+      props.message.message_id,
+      attId,
+      'thumbnail',
+      true,
+    );
+  } catch {
+    delete thumbUrls[attId];
+  }
+}
+
 watch(
   () => [
     props.message.message_id,
@@ -216,6 +232,7 @@ watch(
     props.message.attachments.map((a) => `${a.attachment_id ?? ''}:${a.metadata?.unavailable ? 1 : 0}`).join(','),
   ],
   () => {
+    retriedThumbs.clear();
     void loadThumbnails();
   },
   { immediate: true },
@@ -435,6 +452,7 @@ async function downloadFile(attId?: string): Promise<void> {
               :src="thumbUrls[att.attachment_id!]"
               :alt="String(att.metadata?.original_name || 'image')"
               loading="lazy"
+              @error="handleThumbError(att.attachment_id)"
             />
             <span v-else class="xamt-media-grid__placeholder" />
             <span v-if="imageAttachments.length > 8 && idx === 7" class="xamt-media-grid__more">

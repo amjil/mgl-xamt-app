@@ -616,7 +616,7 @@ func (s *Service) NotifyMessageEvent(ctx context.Context, actorID, channelID uui
 	priority := "normal"
 	switch in.Type {
 	case "message.mention":
-		title = actorName + " ᠲᠠᠨ\u202Fᠢ ᠳᠤᠷᠠᠳᠪᠠ · #" + channelName
+		title = actorName + " ᠲᠠᠨ ᠢ ᠳᠤᠷᠠᠳᠪᠠ · #" + channelName
 		priority = "high"
 	case "message.reply":
 		title = actorName + " ᠬᠠᠷᠢᠭᠤᠯᠪᠠ · #" + channelName
